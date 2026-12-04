@@ -293,6 +293,7 @@ df.500.balanced <- df.500.balanced.0 %>%
 #                  method = 'fREML',
 #                  discrete = TRUE)
 
+
 model.sdd <- bam(
   sdd ~ wy * fire +
     s(elevation, by = wy, k = 20) +
@@ -311,6 +312,7 @@ model.sdd <- bam(
   method = 'fREML',
   discrete = TRUE
 )
+
 
 model.sdd.burned <- bam(
   sdd ~ wy * fire + burned * fire +

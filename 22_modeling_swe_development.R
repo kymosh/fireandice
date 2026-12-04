@@ -511,7 +511,6 @@ topo.results.step.3 <- topo.results.step
 # canopy variables
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -2603,8 +2602,8 @@ topo.vars <- c(
   'tpi510',
   'tpi1200',
   'tpi2010',
-  'aspect_sin',
-  'aspect_cos'
+  'aspect_sin'
+ # 'aspect_cos' correlation -0.84 with rad dtm accum
 )
 
 topo.results.step <- data.frame()
@@ -2678,8 +2677,8 @@ topo.vars <- c(
   'tpi510',
   'tpi1200',
   'tpi2010',
-  'aspect_sin',
-  'aspect_cos'
+  'aspect_sin'
+  #'aspect_cos'
 )
 
 topo.results.step <- data.frame()
@@ -2750,8 +2749,8 @@ topo.vars <- c(
   'tpi150',
   'tpi510',
   'tpi1200',
-  'tpi2010',
-  'aspect_cos'
+  'tpi2010'
+ # 'aspect_cos'
 )
 
 topo.results.step <- data.frame()
@@ -2819,10 +2818,10 @@ topo.results.step.4 <- topo.results.step
 
 # updated vars
 topo.vars <- c(
-  'tpi510',
+ # 'tpi510', correlation 0.76 with tpi150
   'tpi1200',
-  'tpi2010',
-  'aspect_cos'
+  'tpi2010'
+ # 'aspect_cos'
 )
 
 topo.results.step <- data.frame()
@@ -2886,75 +2885,7 @@ topo.results.step %>%
 
 topo.results.step.5 <- topo.results.step
 
-# ----- stepwise 6 -----
-
-# updated vars
-topo.vars <- c(
-  'tpi510',
-  'tpi1200',
-  'aspect_cos'
-)
-
-topo.results.step <- data.frame()
-
-# new baseline
-base.topo <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(tpi2010, k = 20),
-            data = df.50,
-            method = 'fREML',
-            discrete = TRUE
-)
-
-topo.results.step <- bind_rows(
-  topo.results.step,
-  get.metrics.combined(
-    fitted.model = base.topo,
-    model.name = 'base'
-  ) %>%
-    mutate(
-      added_var = NA_character_
-    )
-)
-
-# test each additional variable
-for (var in topo.vars) {
-  
-  model.formula <- as.formula(
-    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(tpi2010, k = 20) + s(', var, ', k = 20)')
-  )
-  
-  model <- bam(model.formula,
-               data = df.50,
-               method = 'fREML',
-               discrete = TRUE)
-  
-  # add results
-  topo.results.step <- bind_rows(
-    topo.results.step,
-    get.metrics.combined(
-      fitted.model = model,
-      model.name = paste0('base + ', var)
-    ) %>%
-      mutate(
-        added_var = var
-      )
-  )
-  
-}
-
-topo.results.step <- topo.results.step %>%
-  mutate(
-    BIC.base = BIC[is.na(added_var)],
-    delta.BIC = BIC - BIC.base,
-    delta.r.squared =
-      r.squared -
-      r.squared[is.na(added_var)]
-  )
-
-
-topo.results.step %>%
-  arrange(BIC)
-
-topo.results.step.6 <- topo.results.step
+# all remaining vars have too high of correlations to be considered (tpi 1200 has correlation 0.93 with tpi2010)
 
 
 
@@ -2966,8 +2897,7 @@ step.results <- list(
   `2` = topo.results.step.2,
   `3` = topo.results.step.3,
   `4` = topo.results.step.4,
-  `5` = topo.results.step.5,
-  `6` = topo.results.step.6
+  `5` = topo.results.step.5
 )
 
 # extract baseline model from each step
@@ -3030,7 +2960,6 @@ BIC.improvements.topo <- model.path %>%
       'slope',
       'aspect_sin',
       'tpi150',
-      'tpi2010',
       final.selected$added_var
     ),
     BIC.base = lag(BIC),
@@ -3089,7 +3018,6 @@ plot(topo, pages = 1)
 # ----- Stepwise 1 -----
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -3166,7 +3094,6 @@ canopy.results.step.1 <- canopy.results.step
 # updated vars
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -3245,7 +3172,6 @@ canopy.results.step.2 <- canopy.results.step
 # updated vars
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -3321,7 +3247,6 @@ canopy.results.step.3 <- canopy.results.step
 # updated vars
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -3396,7 +3321,6 @@ canopy.results.step.4 <- canopy.results.step
 # updated vars
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zkurt'
@@ -3470,7 +3394,6 @@ canopy.results.step.5 <- canopy.results.step
 # updated vars
 canopy.vars <- c(
   'ht_zpcum6',
-  'ht_zpcum9',
 #  'ht_zpcum1', correlation with zpcum2 >0.7
   'ht_zkurt'
 )
@@ -3543,7 +3466,6 @@ canopy.results.step.6 <- canopy.results.step
 
 # updated vars
 canopy.vars <- c(
-  'ht_zpcum9',
   #  'ht_zpcum1', correlation with zpcum2 >0.7
   'ht_zkurt'
 )
@@ -3612,76 +3534,6 @@ canopy.results.step %>%
 
 canopy.results.step.7 <- canopy.results.step
 
-# ----- stepwise 8 -----
-
-# updated vars
-canopy.vars <- c(
-  'ht_zkurt'
-)
-
-
-canopy.results.step <- data.frame()
-
-# new baseline formula
-new.base.formula <- paste0(base.formula, ' + s(ht_zmax, k = 20) + s(gap_percent, k = 20)', 
-                           ' + s(gap_dist_to_canopy_mean, k = 20) + s(ht_zskew, k = 20) + s(ht_zpcum6, k = 20) + s(ht_zpcum9, k = 20)')
-# new baseline model
-base13 <- bam(as.formula(new.base.formula),
-              data = df.50,
-              method = 'fREML',
-              discrete = TRUE)
-
-canopy.results.step <- bind_rows(
-  canopy.results.step,
-  get.metrics.combined(
-    fitted.model = base13,
-    model.name = 'base'
-  ) %>%
-    mutate(
-      added_var = NA_character_
-    )
-)
-
-# test each additional variable
-for (var in canopy.vars) {
-  
-  model.formula <- as.formula(
-    paste0(new.base.formula, ' + s(', var, ', k = 20)')
-  )
-  
-  model <- bam(model.formula,
-               data = df.50,
-               method = 'fREML',
-               discrete = TRUE)
-  
-  # add results
-  canopy.results.step <- bind_rows(
-    canopy.results.step,
-    get.metrics.combined(
-      fitted.model = model,
-      model.name = paste0(' + ', var)
-    ) %>%
-      mutate(
-        added_var = var
-      )
-  )
-  
-}
-
-canopy.results.step <- canopy.results.step %>%
-  mutate(
-    BIC.base = BIC[is.na(added_var)],
-    delta.BIC = BIC - BIC.base,
-    delta.r.squared =
-      r.squared -
-      r.squared[is.na(added_var)]
-  )
-
-
-canopy.results.step %>%
-  arrange(BIC)
-
-canopy.results.step.8 <- canopy.results.step
 
 # ----- plot BIC -----
 
@@ -3693,8 +3545,7 @@ step.results <- list(
   `4` = canopy.results.step.4,
   `5` = canopy.results.step.5,
   `6` = canopy.results.step.6,
-  `7` = canopy.results.step.7,
-  `8` = canopy.results.step.8
+  `7` = canopy.results.step.7
 )
 
 # extract baseline model from each step
@@ -3750,7 +3601,6 @@ BIC.improvements.canopy <- model.path %>%
       'ht_zskew',
       'ht_zpcum2',
       'ht_zpcum6',
-      'ht_zpcum9',
       final.selected$added_var
     ),
     BIC.base = lag(BIC),
