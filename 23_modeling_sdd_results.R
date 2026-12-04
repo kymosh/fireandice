@@ -805,6 +805,94 @@ ggsave(
   bg = 'white',
   device = ragg::agg_png
 )
+
+# ----- plot for presentation (without SWE levels)
+# ----- colors and labels -----
+
+elev.colors <- c(
+  '< 1750 m' = '#004c6d',
+  '1750–2500 m' = '#4291b5',
+  '> 2500 m' = '#7cdeff'
+)
+
+elev.labels <- c(
+  '< 1750 m' = 'Low elevation',
+  '1750–2500 m' = 'Mid elevation',
+  '> 2500 m' = 'High elevation'
+)
+
+# ----- plot -----
+
+windowsFonts(
+  'Times New Roman' = windowsFont('TT Times New Roman')
+)
+
+p.sdd <- gap.elev.swe.pred %>%
+  filter(swe_level == 'Mid SWE') %>%
+  ggplot(
+    aes(
+      x = gap_percent,
+      y = sdd,
+      color = elev_band,
+      fill = elev_band
+    )
+  ) +
+  geom_ribbon(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    alpha = 0.15,
+    color = NA
+  ) +
+  geom_line(
+    linewidth = 0.8
+  ) +
+  scale_color_manual(
+    values = elev.colors,
+    labels = elev.labels,
+    name = 'Elevation',
+    guide = guide_legend(reverse = TRUE)
+  ) +
+  scale_fill_manual(
+    values = elev.colors,
+    guide = 'none'
+  ) +
+  labs(
+    x = 'Canopy gap (%)',
+    y = 'Predicted snow disappearance date (day of year)'
+  ) +
+  theme_classic(
+    base_family = 'Times New Roman',
+    base_size = 12
+  ) +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text = element_text(
+      size = 16,
+      color = 'black'
+    ),
+    legend.title = element_text(size = 16),
+    legend.text = element_text(size = 15),
+    legend.position = 'right'
+  )
+  
+
+p.sdd
+
+# ----- save -----
+
+ggsave(
+  'figures/sdd_gap_elevation_presentation.png',
+  plot = p.sdd,
+  width = 180,
+  height = 100,
+  units = 'mm',
+  dpi = 300,
+  bg = 'white',
+  device = ragg::agg_png
+)
+
 # ---------- Gap x elevation x SWE predictions by burned status ----------
 # ----- make predictions -----
 # --- supported gap ranges within elevation x SWE x burned ---

@@ -1,4 +1,4 @@
-packages <- c('dplyr', 'ranger', 'mgcv', 'ggplot2', 'pdp')
+packages <- c('dplyr', 'ranger', 'mgcv', 'ggplot2', 'pdp', 'purrr')
 install.packages(setdiff(packages, rownames(installed.packages())))
 lapply(packages, library, character.only = T)
 
@@ -2685,7 +2685,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20),
+base3 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2694,7 +2694,7 @@ base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum,
 topo.results.step <- bind_rows(
   topo.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base3,
     model.name = 'base'
   ) %>%
     mutate(
@@ -2757,7 +2757,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20),
+base4 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2766,7 +2766,7 @@ base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum,
 topo.results.step <- bind_rows(
   topo.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base4,
     model.name = 'base'
   ) %>%
     mutate(
@@ -2828,7 +2828,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20),
+base5 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2837,7 +2837,7 @@ base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum,
 topo.results.step <- bind_rows(
   topo.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base5,
     model.name = 'base'
   ) %>%
     mutate(
@@ -2898,7 +2898,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(tpi2010, k = 20),
+base.topo <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(tpi2010, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2907,7 +2907,7 @@ base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum,
 topo.results.step <- bind_rows(
   topo.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base.topo,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3018,30 +3018,53 @@ model.path <- bind_rows(
   final.selected
 )
 
+# calculate incremental improvements
+BIC.improvements.topo <- model.path %>%
+  arrange(step) %>%
+  mutate(
+    selection_step = step - 1,
+    predictor_n = step,
+    added_var = c(
+      'elevation',
+      'rad_dtm_accum',
+      'slope',
+      'aspect_sin',
+      'tpi150',
+      'tpi2010',
+      final.selected$added_var
+    ),
+    BIC.base = lag(BIC),
+    delta.BIC = BIC - lag(BIC),
+    delta.r.squared = r.squared - lag(r.squared),
+    pct.BIC.improvement = 100 * (lag(BIC) - BIC) / abs(lag(BIC))
+  ) %>%
+  select(
+    selection_step,
+    predictor_n,
+    added_var,
+    BIC,
+    delta.BIC,
+    pct.BIC.improvement,
+    r.squared,
+    delta.r.squared
+  )
+
+BIC.improvements.topo
+
 # plot
 ggplot(
-  model.path,
-  aes(
-    x = predictor_n,
-    y = BIC,
-    group = 1
-  )
+  BIC.improvements.topo,
+  aes(x = predictor_n, y = BIC)
 ) +
   geom_line() +
   geom_point(size = 2) +
-  scale_x_continuous(
-    breaks = seq(
-      1,
-      max(model.path$predictor_n),
-      by = 1
-    )
-  ) +
+  scale_x_continuous(breaks = 1:7) +
   labs(
     x = 'Number of topographic predictors',
-    y = 'BIC',
-    title = 'BIC by number of topographic predictors'
+    y = 'BIC'
   ) +
   theme_bw()
+
 
 
 
@@ -3063,7 +3086,6 @@ k.check(topo, subsample = 10000, n.rep = 400)
 plot(topo, pages = 1)
 
 # --------------- Canopy Stepwise Selection ---------------
-# problem here where my I keep making new base{#} models but keep getting metrics for original base
 # ----- Stepwise 1 -----
 canopy.vars <- c(
   'ht_zpcum6',
@@ -3079,7 +3101,7 @@ canopy.vars <- c(
 
 canopy.results.step <- data.frame()
 
-# baseline
+# baseline model including topo predictors
 base.formula <- 'sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 20)'
 
 base <- bam(as.formula(base.formula),
@@ -3167,7 +3189,7 @@ base7 <- bam(as.formula(new.base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base7,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3245,7 +3267,7 @@ base8 <- bam(as.formula(new.base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base8,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3320,7 +3342,7 @@ base9 <- bam(as.formula(new.base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base9,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3394,7 +3416,7 @@ base10 <- bam(as.formula(new.base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base10,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3449,7 +3471,7 @@ canopy.results.step.5 <- canopy.results.step
 canopy.vars <- c(
   'ht_zpcum6',
   'ht_zpcum9',
-  'ht_zpcum1',
+#  'ht_zpcum1', correlation with zpcum2 >0.7
   'ht_zkurt'
 )
 
@@ -3468,7 +3490,7 @@ base11 <- bam(as.formula(new.base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base11,
     model.name = 'base'
   ) %>%
     mutate(
@@ -3517,6 +3539,150 @@ canopy.results.step %>%
 
 canopy.results.step.6 <- canopy.results.step
 
+# ----- stepwise 7 -----
+
+# updated vars
+canopy.vars <- c(
+  'ht_zpcum9',
+  #  'ht_zpcum1', correlation with zpcum2 >0.7
+  'ht_zkurt'
+)
+
+
+canopy.results.step <- data.frame()
+
+# new baseline formula
+new.base.formula <- paste0(base.formula, ' + s(ht_zmax, k = 20) + s(gap_percent, k = 20)', 
+                           ' + s(gap_dist_to_canopy_mean, k = 20) + s(ht_zskew, k = 20) + s(ht_zpcum6, k = 20)')
+# new baseline model
+base12 <- bam(as.formula(new.base.formula),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+canopy.results.step <- bind_rows(
+  canopy.results.step,
+  get.metrics.combined(
+    fitted.model = base12,
+    model.name = 'base'
+  ) %>%
+    mutate(
+      added_var = NA_character_
+    )
+)
+
+# test each additional variable
+for (var in canopy.vars) {
+  
+  model.formula <- as.formula(
+    paste0(new.base.formula, ' + s(', var, ', k = 20)')
+  )
+  
+  model <- bam(model.formula,
+               data = df.50,
+               method = 'fREML',
+               discrete = TRUE)
+  
+  # add results
+  canopy.results.step <- bind_rows(
+    canopy.results.step,
+    get.metrics.combined(
+      fitted.model = model,
+      model.name = paste0(' + ', var)
+    ) %>%
+      mutate(
+        added_var = var
+      )
+  )
+  
+}
+
+canopy.results.step <- canopy.results.step %>%
+  mutate(
+    BIC.base = BIC[is.na(added_var)],
+    delta.BIC = BIC - BIC.base,
+    delta.r.squared =
+      r.squared -
+      r.squared[is.na(added_var)]
+  )
+
+
+canopy.results.step %>%
+  arrange(BIC)
+
+canopy.results.step.7 <- canopy.results.step
+
+# ----- stepwise 8 -----
+
+# updated vars
+canopy.vars <- c(
+  'ht_zkurt'
+)
+
+
+canopy.results.step <- data.frame()
+
+# new baseline formula
+new.base.formula <- paste0(base.formula, ' + s(ht_zmax, k = 20) + s(gap_percent, k = 20)', 
+                           ' + s(gap_dist_to_canopy_mean, k = 20) + s(ht_zskew, k = 20) + s(ht_zpcum6, k = 20) + s(ht_zpcum9, k = 20)')
+# new baseline model
+base13 <- bam(as.formula(new.base.formula),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+canopy.results.step <- bind_rows(
+  canopy.results.step,
+  get.metrics.combined(
+    fitted.model = base13,
+    model.name = 'base'
+  ) %>%
+    mutate(
+      added_var = NA_character_
+    )
+)
+
+# test each additional variable
+for (var in canopy.vars) {
+  
+  model.formula <- as.formula(
+    paste0(new.base.formula, ' + s(', var, ', k = 20)')
+  )
+  
+  model <- bam(model.formula,
+               data = df.50,
+               method = 'fREML',
+               discrete = TRUE)
+  
+  # add results
+  canopy.results.step <- bind_rows(
+    canopy.results.step,
+    get.metrics.combined(
+      fitted.model = model,
+      model.name = paste0(' + ', var)
+    ) %>%
+      mutate(
+        added_var = var
+      )
+  )
+  
+}
+
+canopy.results.step <- canopy.results.step %>%
+  mutate(
+    BIC.base = BIC[is.na(added_var)],
+    delta.BIC = BIC - BIC.base,
+    delta.r.squared =
+      r.squared -
+      r.squared[is.na(added_var)]
+  )
+
+
+canopy.results.step %>%
+  arrange(BIC)
+
+canopy.results.step.8 <- canopy.results.step
+
 # ----- plot BIC -----
 
 # saved stepwise tables in order
@@ -3526,8 +3692,9 @@ step.results <- list(
   `3` = canopy.results.step.3,
   `4` = canopy.results.step.4,
   `5` = canopy.results.step.5,
-  `6` = canopy.results.step.6
- # `7` = canopy.results.step.7
+  `6` = canopy.results.step.6,
+  `7` = canopy.results.step.7,
+  `8` = canopy.results.step.8
 )
 
 # extract baseline model from each step
@@ -3550,15 +3717,6 @@ model.path <- imap_dfr(
     predictor_n = step
   )
 
-# check that exactly one baseline model was identified per step
-imap_dfr(
-  step.results,
-  ~ tibble(
-    step = .y,
-    n_base_rows = sum(is.na(.x$added_var))
-  )
-)
-
 # best candidate from final step
 final.selected <- step.results[[length(step.results)]] %>%
   filter(!is.na(added_var)) %>%
@@ -3578,37 +3736,53 @@ model.path <- bind_rows(
   final.selected
 )
 
-# plot
-ggplot(
-  model.path,
-  aes(
-    x = predictor_n,
-    y = BIC,
-    group = 1
+# calculate incremental improvements
+BIC.improvements.canopy <- model.path %>%
+  arrange(step) %>%
+  mutate(
+    selection_step = step - 1,
+    predictor_n = step - 1,
+    added_var = c(
+      NA_character_,
+      'ht_zmax',
+      'gap_percent',
+      'gap_dist_to_canopy_mean',
+      'ht_zskew',
+      'ht_zpcum2',
+      'ht_zpcum6',
+      'ht_zpcum9',
+      final.selected$added_var
+    ),
+    BIC.base = lag(BIC),
+    delta.BIC = BIC - lag(BIC),
+    delta.r.squared = r.squared - lag(r.squared),
+    pct.BIC.improvement = 100 * (lag(BIC) - BIC) / abs(lag(BIC))
+  ) %>%
+  select(
+    selection_step,
+    predictor_n,
+    added_var,
+    BIC,
+    delta.BIC,
+    pct.BIC.improvement,
+    r.squared,
+    delta.r.squared
   )
+
+BIC.improvements.canopy
+
+ggplot(
+  BIC.improvements.canopy,
+  aes(x = predictor_n, y = BIC)
 ) +
   geom_line() +
   geom_point(size = 2) +
-  scale_x_continuous(
-    breaks = seq(
-      1,
-      max(model.path$predictor_n),
-      by = 1
-    )
-  ) +
+  scale_x_continuous(breaks = 0:6) +
   labs(
     x = 'Number of canopy predictors',
-    y = 'BIC',
-    title = 'BIC by number of canopy predictors'
+    y = 'BIC'
   ) +
   theme_bw()
-
-
-
-
-
-
-
 
 
 # ---- plot BIC improvements through whole stepwise -----
@@ -3625,7 +3799,8 @@ step.models <- list(
   `9` = base9,
   `10` = base10,
   `11` = base11,
-  `12` = canopy
+  `12` = base12,
+  `13` = base13
 )
 
 # extract metrics from each fitted model
@@ -3726,29 +3901,50 @@ model.path %>%
   )
 
 # ---------- Canopy k-value Selection ----------
+# old model
 canopy <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10)
               + s(tpi150, k = 10) + s(tpi2010, k = 10) + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 20)
               + s(ht_zskew, k = 20),
               data = df.50,
               method = 'fREML',
               discrete = TRUE)
+
+# new model
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+                 + s(elevation, by = wy, k = 20)
+                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
+                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(gap_dist_to_canopy_mean, by = fire, k = 10) 
+                 + s(ht_zskew, by = fire, k = 10),
+                 data = df.50,
+                 method = 'fREML',
+                 discrete = TRUE)
 
 k.check(canopy, subsample = 10000, n.rep = 10000)
 plot(canopy, pages = 3)
 
 # ------------------- new base model -----------------------------
+# old model
 canopy <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10)
               + s(tpi150, k = 10) + s(tpi2010, k = 10) + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 20)
               + s(ht_zskew, k = 20),
               data = df.50,
               method = 'fREML',
               discrete = TRUE)
+
+# # new experimental model
+# canopy <- bam(sqrt(swe_peak) ~ wy * fire
+#                  + s(elevation, by = wy, k = 20)
+#                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
+#                  + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zskew, by = fire, k = 10),
+#                  data = df.50,
+#                  method = 'fREML',
+#                  discrete = TRUE)
 # ------------------- Model Diagnostics ----------------------------
 
 # --- concurvity ---
-concurvity(canopy, full = TRUE) 
-conc <- concurvity(canopy, full = FALSE)
-round(conc$estimate, 2)
+round(concurvity(canopy, full = TRUE),3) 
+round(concurvity(canopy, full = FALSE)$estimate, 3)
+
 
 # --- Residuals check ---
 set.seed(61)
@@ -4438,3 +4634,21 @@ cv.summary.burned <- cv.results.burnedonly %>%
   )
 
 cv.summary.burned
+
+# ---------------- exploring/troubleshooting --------------------
+ggplot(
+  df.50,
+  aes(
+    x = gap_percent,
+    y = gap_dist_to_canopy_mean
+  )
+) +
+  geom_hex(bins = 50) +
+  facet_wrap(~ fire, nrow = 1) +
+  scale_fill_viridis_c(trans = 'log10') +
+  labs(
+    x = 'Canopy gap (%)',
+    y = 'Mean distance to canopy (m)',
+    fill = 'Observations'
+  ) +
+  theme_classic()

@@ -263,8 +263,8 @@ ggsave(
 
 
 
-# ------------------------- HUC study area boundary -----
-
+# ===================== HUC study area boundary =====================
+# ----- setup ------
 # Read data
 castle <- st_read('data/raw/fire_info/shp/castle_fire_perimeter.shp', quiet = TRUE)
 caldor <- st_read('data/raw/fire_info/shp/caldor_fire_perimeter.shp', quiet = TRUE)
@@ -596,7 +596,7 @@ ggsave(
 )
 
 
-# ------------------------- Gap Percent Visualization -----------------------------
+# ===================== Gap Percent Visualization =====================
 # ----- setup -----
 library(terra)
 library(dplyr)
@@ -1320,7 +1320,7 @@ ggsave(
 
 
 
-# --------------------- distribution plots ----------------------------
+# ===================== distribution plots =====================
 # ----- setup -----
 library(dplyr)
 library(ggplot2)
@@ -1678,7 +1678,7 @@ ggsave(
 )
 
 
-# ----------------------- correlation plots ----------------------------
+# ===================== correlation plots =====================
 # ----- setup -----
 library(dplyr)
 library(ggplot2)
@@ -1887,3 +1887,204 @@ plot.cor(cor.swe)
 plot.cor(cor.sdd)
 
 dev.off()
+
+# ===================== Variable maps for presentation =====================
+# ----- setup -----
+library(terra)
+library(ggplot2)
+library(viridis)
+library(terra)
+library(ggplot2)
+
+cbi <- rast('data/processed/processed/tif/50m/creek/creek_cbibc_50m.tif')
+cbi <- rast('data/raw/fire_info/tif/creek_cbi.tif')
+topo <- rast('data/processed/processed/tif/30m/creek/creek_topo_30m.tif')
+dem <- rast('data/processed/processed/tif/30m/creek/creek_nasadem_30m.tif')
+rad <- rast('data/processed/processed/tif/50m/creek/creek_rad_50m.tif')
+
+plot(topo$slope)
+# ----- cbi -----
+# Convert raster to data frame
+cbi.df <- as.data.frame(cbi, xy = TRUE, na.rm = TRUE)
+
+# Rename columns
+names(cbi.df) <- c('x', 'y', 'cbi')
+
+# Plot
+p.cbi <- ggplot(cbi.df, aes(x = x, y = y, fill = cbi)) +
+  geom_raster() +
+  scale_fill_viridis_c(
+    option = 'inferno',
+    direction = -1,
+    limits = c(0, 3),
+    name = 'Fire severity\n(CBI)',
+    na.value = 'transparent'
+  ) +
+  coord_equal() +
+  theme_void() +
+  theme(
+    legend.position = 'right',
+    legend.title = element_text(size = 11),
+    legend.text = element_text(size = 10)
+  )
+
+ggsave(filename = 'C:/Users/km220416/OneDrive - The University of Montana/thesis/figures/creek_cbi2.png',
+       plot = p.cbi,
+       width = 6,
+       height = 8,
+       units = 'in',
+       dpi = 300,
+       device = ragg::agg_png,
+       bg = 'white')
+
+# ----- topo -----
+
+# get extent
+plot(topo[['tpi1200']])
+
+# Draw a rectangle using two mouse clicks
+e <- terra::draw('extent')
+# SpatExtent : 289587.166139598, 321562.932215027, 4114318.21201707, 4168382.50071039 (xmin, xmax, ymin, ymax)
+
+topo.crop <- crop(topo, e)
+dem.crop <- crop(dem, e)
+
+
+# plot function
+plot_topo <- function(r, layer, title, palette = 'viridis',
+                      limits = NULL) {
+  
+  # Extract layer and convert to data frame
+  df <- as.data.frame(r[[layer]], xy = TRUE, na.rm = TRUE)
+  names(df) <- c('x', 'y', 'value')
+  
+  ggplot(df, aes(x = x, y = y, fill = value)) +
+    geom_raster() +
+    scale_fill_viridis_c(
+      option = palette,
+      limits = limits,
+      name = title,
+      na.value = 'transparent'
+    ) +
+    coord_equal() +
+    theme_void() +
+    theme(
+      legend.position = 'right',
+      legend.title = element_text(size = 11),
+      legend.text = element_text(size = 10)
+    )
+}
+
+# Slope
+p.slope <- plot_topo(
+  topo.crop, 'slope', 'Slope (radians)',
+  palette = 'magma'
+)
+
+# Eastness (sine of aspect)
+p.aspect <- plot_topo(
+  topo.crop, 'aspect_sin', 'Eastness',
+  palette = 'viridis',
+  limits = c(-1, 1)
+)
+
+
+# TPI at 150 m
+p.tpi <- plot_topo(
+  topo.crop, 'tpi1200', 'TPI (1,200 m)',
+  palette = 'viridis'
+)
+
+# elev
+p.elev <- plot_topo(
+  dem.crop, 'elevation', 'Elevation (m)',
+  palette = 'viridis'
+)
+
+topo.plots <- list(
+elev = p.elev,
+slope = p.slope,
+aspect = p.aspect,
+tpi = p.tpi
+)
+
+for (each in names(topo.plots)) {
+
+ggsave(filename = paste0('C:/Users/km220416/OneDrive - The University of Montana/thesis/figures/creek_', each, '.png'),
+       plot = topo.plots[[each]] + theme(legend.position = 'none'),
+       width = 6,
+       height = 8,
+       units = 'in',
+       dpi = 300,
+       device = ragg::agg_png,
+       bg = 'white')
+}
+
+# ----- radiation -----
+
+plot(rad$rad_dtm_accum)
+
+
+# Draw a rectangle using two mouse clicks
+e <- terra::draw('extent')
+# SpatExtent : 289587.166139598, 321562.932215027, 4114318.21201707, 4168382.50071039 (xmin, xmax, ymin, ymax)
+rad.crop <- crop(rad, e)
+plot(rad.crop$rad_dtm_accum)
+
+# Calculate shared limits across both layers
+rad.layers <- c('rad_dtm_accum', 'rad_dtm_melt')
+
+rad.limits <- range(
+  terra::minmax(rad.crop[[rad.layers]]),
+  na.rm = TRUE
+)
+
+# Create plots
+rad.plots <- list()
+
+for (layer in rad.layers) {
+  
+  df <- as.data.frame(
+    rad.crop[[layer]],
+    xy = TRUE,
+    na.rm = TRUE
+  )
+  
+  names(df) <- c('x', 'y', 'rad')
+  
+  rad.plots[[layer]] <- ggplot(df, aes(x = x, y = y, fill = rad)) +
+    geom_raster() +
+    scale_fill_viridis_c(
+      option = 'inferno',
+      limits = rad.limits,
+      name = 'Solar radiation'
+    ) +
+    coord_equal() +
+    theme_void() +
+    theme(
+      legend.position = 'right',
+      legend.title = element_text(size = 11),
+      legend.text = element_text(size = 10)
+    )
+}
+
+# View plots
+rad.plots[['rad_dtm_accum']]
+rad.plots[['rad_dtm_melt']]
+
+for (each in names(rad.plots)) {
+  
+  ggsave(
+    filename = paste0(
+      'C:/Users/km220416/OneDrive - The University of Montana/thesis/figures/creek_',
+      each, '.png'
+    ),
+    plot = rad.plots[[each]],
+    width = 6,
+    height = 8,
+    units = 'in',
+    dpi = 300,
+    device = ragg::agg_png,
+    bg = 'white'
+  )
+}

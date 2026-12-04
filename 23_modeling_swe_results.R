@@ -245,14 +245,25 @@ get.metrics.combined <- function(fitted.model, model.name) {
   )
 }
 # ----- models -----
+
 model.swe <- bam(sqrt(swe_peak) ~ wy * fire
                  + s(elevation, by = wy, k = 20)
-                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
+                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
                  + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
 
+# # experimental model adding back in dist to canopy
+# model.swe.2 <- bam(sqrt(swe_peak) ~ wy * fire
+#                  + s(elevation, by = wy, k = 20)
+#                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
+#                  + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(gap_dist_to_canopy_mean, by = fire, k = 10),
+#                  data = df.50,
+#                  method = 'fREML',
+#                  discrete = TRUE)
+
+# + burned status
 model.swe.burned <- bam(sqrt(swe_peak) ~ wy * fire + burned * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
@@ -527,36 +538,37 @@ gap.density <- gap.density.0 %>%
     )$y
   ) %>%
   ungroup() %>%
-  filter(!is.na(swe_peak),
-         fire != 'Castle') 
-
-# --- Identify thresholds/optima ---
-gap.optimum <- gap.pred %>%
-  group_by(fire) %>%
-  summarise(
-    max.swe = max(swe_peak),
-    
-    gap.at.max = gap_percent[which.max(swe_peak)],
-    
-    threshold.95 = 0.95 * max.swe,
-    
-    gap.95.low = min(
-      gap_percent[swe_peak >= threshold.95]
-    ),
-    
-    gap.95.high = max(
-      gap_percent[swe_peak >= threshold.95]
-    )
+  filter(!is.na(swe_peak)
+      #   ,fire != 'Castle')
   )
 
-gap.optimum
+# # --- Identify thresholds/optima ---
+# gap.optimum <- gap.pred %>%
+#   group_by(fire) %>%
+#   summarise(
+#     max.swe = max(swe_peak),
+#     
+#     gap.at.max = gap_percent[which.max(swe_peak)],
+#     
+#     threshold.95 = 0.95 * max.swe,
+#     
+#     gap.95.low = min(
+#       gap_percent[swe_peak >= threshold.95]
+#     ),
+#     
+#     gap.95.high = max(
+#       gap_percent[swe_peak >= threshold.95]
+#     )
+#   )
+# 
+# gap.optimum
 
 
-# filter out Castle
-gap.pred.plot <- gap.pred %>%
-  filter(fire != 'Castle')
-gap.optimum.plot <- gap.optimum %>%
-  filter(fire != 'Castle') 
+# # filter out Castle
+# gap.pred.plot <- gap.pred %>%
+#   filter(fire != 'Castle')
+# gap.optimum.plot <- gap.optimum %>%
+#   filter(fire != 'Castle') 
 
 
 
@@ -564,7 +576,7 @@ gap.optimum.plot <- gap.optimum %>%
 
 
 p.gap.opt <- ggplot(
-  gap.pred.plot,
+  gap.pred, # gap.pred.plot if filtering out castle
   aes(
     x = gap_percent,
     y = swe_peak,
@@ -638,7 +650,6 @@ p.gap.opt <- ggplot(
     legend.position = 'none'
   )
   
-
 
 p.gap.opt
 
@@ -2372,3 +2383,373 @@ cv.swe.summary %>%
     MAE_diff,
     R2_diff
   )
+
+
+# ------- test --------
+# ---------------- maximum canopy height ---------------
+
+set.seed(61)
+n.sim <- 500
+
+beta.sim <- MASS::mvrnorm(
+  n = n.sim,
+  mu = coef(model.swe),
+  Sigma = vcov(model.swe)
+)
+
+ht.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
+  
+  # prediction sample for fire
+  df.fire <- df.pred %>%
+    filter(fire == fire.name) %>%
+    droplevels()
+  
+  # fire-specific prediction range
+  ht.seq <- seq(
+    quantile(
+      df.50$gap_dist_to_canopy_mean[df.50$fire == fire.name],
+      0.01,
+      na.rm = TRUE
+    ),
+    quantile(
+      df.50$gap_dist_to_canopy_mean[df.50$fire == fire.name],
+      0.99,
+      na.rm = TRUE
+    ),
+    length.out = 100
+  )
+  
+  map_dfr(ht.seq, function(ht.value) {
+    
+    newdata <- df.fire %>%
+      mutate(gap_dist_to_canopy_mean = ht.value)
+    
+    # central prediction
+    pred <- predict(
+      model.swe,
+      newdata = newdata,
+      type = 'response'
+    )
+    
+    fit <- mean(pred^2)
+    
+    # linear predictor matrix for uncertainty
+    Xp <- predict(
+      model.swe,
+      newdata = newdata,
+      type = 'lpmatrix'
+    )
+    
+    # predictions for simulated coefficients
+    sim.sqrt.swe <- Xp %*% t(beta.sim)
+    
+    # back-transform each observation, then average
+    sim.swe <- colMeans(sim.sqrt.swe^2)
+    
+    tibble(
+      fire = fire.name,
+      gap_dist_to_canopy_mean = ht.value,
+      swe_peak = fit,
+      lower = quantile(sim.swe, 0.025),
+      upper = quantile(sim.swe, 0.975)
+    )
+  })
+})
+
+ht.density <- df.50 %>%
+  filter(
+    !is.na(gap_dist_to_canopy_mean),
+    !is.na(fire)
+  ) %>%
+  mutate(
+    ht_bin = cut(
+      gap_dist_to_canopy_mean,
+      breaks = seq(0, 100, by = 1),
+      include.lowest = TRUE
+    )
+  ) %>%
+  group_by(
+    fire,
+    ht_bin
+  ) %>%
+  summarise(
+    gap_dist_to_canopy_mean = mean(gap_dist_to_canopy_mean, na.rm = TRUE),
+    n = n(),
+    .groups = 'drop'
+  ) %>%
+  group_by(fire) %>%
+  mutate(
+    swe_peak = approx(
+      x = ht.pred$gap_dist_to_canopy_mean[
+        ht.pred$fire == first(fire)
+      ],
+      y = ht.pred$swe_peak[
+        ht.pred$fire == first(fire)
+      ],
+      xout = gap_dist_to_canopy_mean,
+      rule = 1
+    )$y
+  ) %>%
+  ungroup() %>%
+  filter(!is.na(swe_peak))
+
+
+# --- identify thresholds/optima ---
+
+ht.optimum <- ht.pred %>%
+  group_by(fire) %>%
+  summarise(
+    max.swe = max(swe_peak),
+    
+    ht.at.max = gap_dist_to_canopy_mean[which.max(swe_peak)],
+    
+    threshold.95 = 0.95 * max.swe,
+    
+    ht.95.low = min(
+      gap_dist_to_canopy_mean[swe_peak >= threshold.95]
+    ),
+    
+    ht.95.high = max(
+      gap_dist_to_canopy_mean[swe_peak >= threshold.95]
+    )
+  )
+
+
+# --- reorder ---
+ht.pred <- ht.pred %>%
+  mutate(
+    fire = factor(fire, levels = fire.levels)
+  )
+ht.optimum <- ht.optimum %>%
+  mutate(
+    fire = factor(fire, levels = fire.levels)
+  )
+
+
+
+# ----- plot -----
+p.ht.opt <- ggplot(
+  ht.pred,
+  aes(
+    x = gap_dist_to_canopy_mean,
+    y = swe_peak,
+    color = fire,
+    fill = fire
+  )
+) +
+  
+  # 95% CI
+  geom_ribbon(
+    aes(ymin = lower, ymax = upper),
+    alpha = 0.3,
+    color = NA
+  ) +
+  
+  # marginal prediction
+  geom_line(linewidth = 1) +
+  
+  geom_point(
+    data = ht.density,
+    aes(
+      x = gap_dist_to_canopy_mean,
+      y = swe_peak,
+      size = n,
+      color = fire
+    ),
+    inherit.aes = FALSE,
+    alpha = 0.7
+  ) +
+  
+  facet_wrap(
+    ~ fire,
+    nrow = 1
+  ) +
+  
+  scale_color_manual(values = fire.colors) +
+  scale_fill_manual(values = fire.colors) +
+  
+  
+  # used this for zmax
+  scale_size_continuous(
+    range = c(1.5, 5)
+  ) +
+  
+  theme_classic() +
+  
+  labs(
+    x = 'gap_dist_to_canopy_mean',
+    y = 'Predicted peak SWE (m)',
+    size = 'Observations'
+  ) +
+  
+  guides(
+    color = 'none',
+    fill = 'none',
+    size = 'none'
+  ) 
+
+
+
+p.ht.opt
+
+ggplot(
+  ht.pred,
+  aes(
+    x = gap_dist_to_canopy_mean,
+    y = swe_peak,
+    color = fire
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(
+    data = ht.density,
+    aes(size = n),
+    alpha = 0.7
+  ) +
+  facet_wrap(~ fire, nrow = 1) +
+  scale_color_manual(values = fire.colors) +
+  theme_classic() +
+  labs(
+    x = 'Mean distance to canopy (m)',
+    y = 'Predicted peak SWE (m)'
+  ) +
+  guides(
+    color = 'none',
+    size = 'none'
+  )
+
+
+# ---- plot smooths ----
+# identify smooth indices for distance to canopy
+dist.smooths <- which(
+  sapply(
+    model.swe$smooth,
+    function(x) grepl(
+      'gap_dist_to_canopy_mean',
+      x$label
+    )
+  )
+)
+
+# plot the individual smooths
+par(mfrow = c(1, 3))
+
+for (i in dist.smooths) {
+  plot(
+    model.swe,
+    select = i,
+    shade = TRUE,
+    rug = FALSE,
+    seWithMean = FALSE
+  )
+}
+
+par(mfrow = c(1, 1))
+
+# check
+model.swe$converged
+
+model.swe$outer.info
+
+model.swe$rank
+
+length(coef(model.swe))
+
+summary(model.swe)
+
+set.seed(61)
+
+gam.check(
+  model.swe,
+  k.sample = 10000,
+  k.rep = 200
+)
+
+
+# check predictions
+set.seed(61)
+
+# sample observed forest conditions
+df.test <- df.pred %>%
+  filter(fire == 'Creek') %>%
+  slice_sample(n = 5000)
+
+# observed predictor combinations
+pred.observed <- predict(
+  model.swe,
+  newdata = df.test,
+  type = 'response',
+  se.fit = TRUE,
+  discrete = FALSE
+)
+
+# modified predictor combinations
+df.modified <- df.test %>%
+  mutate(gap_dist_to_canopy_mean = 15)
+
+pred.modified <- predict(
+  model.swe,
+  newdata = df.modified,
+  type = 'response',
+  se.fit = TRUE,
+  discrete = FALSE
+)
+
+# compare prediction uncertainty
+summary(pred.observed$se.fit)
+summary(pred.modified$se.fit)
+
+# compare predicted SWE
+summary(pred.observed$fit^2)
+summary(pred.modified$fit^2)
+
+uncertainty.compare <- bind_rows(
+  tibble(
+    scenario = 'Observed conditions',
+    se = pred.observed$se.fit
+  ),
+  tibble(
+    scenario = 'Modified conditions',
+    se = pred.modified$se.fit
+  )
+)
+
+ggplot(
+  uncertainty.compare,
+  aes(x = scenario, y = se, fill = scenario)
+) +
+  geom_boxplot() +
+  scale_y_log10() +
+  labs(
+    x = NULL,
+    y = 'Prediction standard error (sqrt SWE scale)'
+  ) +
+  theme_classic() +
+  theme(legend.position = 'none')
+
+# check model smooths
+par(mfrow = c(1, 2))
+
+for (mod in list(model.swe.2, model.swe.3)) {
+  
+  i <- which(
+    sapply(
+      mod$smooth,
+      function(x) x$label == 's(gap_percent):fireCastle'
+    )
+  )
+  
+  plot(
+    mod,
+    select = i,
+    shade = TRUE,
+    rug = FALSE,
+    seWithMean = FALSE,
+    xlim = c(0, 100),
+    ylim = c(-0.15, 0.15),
+    xlab = 'Canopy gap (%)',
+    ylab = 'Partial effect on sqrt(SWE)'
+  )
+}
+
+par(mfrow = c(1, 1))
