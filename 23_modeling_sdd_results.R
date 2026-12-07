@@ -300,6 +300,7 @@ model.sdd <- bam(
     s(rad_dtm_accum, k = 20) +
     s(aspect_sin, k = 20) +
     s(tpi1200, k = 10) +
+    s(slope, k = 10) +
     s(gap_percent, k = 20) +
     s(swe_peak, k = 20) +
     ti(gap_percent, elevation, k = c(10, 10)) +

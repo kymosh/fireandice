@@ -254,14 +254,14 @@ model.swe <- bam(sqrt(swe_peak) ~ wy * fire
                  method = 'fREML',
                  discrete = TRUE)
 
-# # experimental model adding back in dist to canopy
-# model.swe.2 <- bam(sqrt(swe_peak) ~ wy * fire
-#                  + s(elevation, by = wy, k = 20)
-#                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
-#                  + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(gap_dist_to_canopy_mean, by = fire, k = 10),
-#                  data = df.50,
-#                  method = 'fREML',
-#                  discrete = TRUE)
+# experimental model
+model.swe <- bam(sqrt(swe_peak) ~ wy * fire
+                 + s(elevation, by = wy, k = 20)
+                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zpcum2, by = fire, k = 10),
+                 data = df.50,
+                 method = 'fREML',
+                 discrete = TRUE)
 
 # + burned status
 model.swe.burned <- bam(sqrt(swe_peak) ~ wy * fire + burned * fire

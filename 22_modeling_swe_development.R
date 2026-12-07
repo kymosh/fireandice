@@ -2,9 +2,8 @@ packages <- c('dplyr', 'ranger', 'mgcv', 'ggplot2', 'pdp', 'purrr')
 install.packages(setdiff(packages, rownames(installed.packages())))
 lapply(packages, library, character.only = T)
 
-
-# ============= Initialize Dataframe =============
-
+# ======================================= Setup =======================================
+# ----- Initialize Dataframe -----
 # get dataframe
 set.seed(61)
 dir <- 'data/processed/processed/rds/' 
@@ -32,37 +31,6 @@ df.50 <- df.50.raw %>%
     )
   ) %>%
   droplevels()
-
-df.50.balanced.0 <- readRDS(file.path(dir, 'df_50m_raw_balanced.rds'))
-df.50.balanced <- df.50.balanced.0 %>%
-  filter(fire != 'dixie') %>%
-  mutate(
-    fire = factor(
-      fire,
-      levels = c('caldor', 'Castle', 'creek'),
-      labels = c('Caldor', 'Castle', 'Creek') # capitalize
-    )) %>%
-  droplevels()
-
-# df.50.raw.test <- df.50 %>%
-#   group_by(fire) %>%
-#   slice_sample(n = 10000) %>%
-#   ungroup()
-
-
-burn.cols <- c(
-  'unburned' = 'turquoise4',
-  'burned' = 'firebrick2'
-)
- 
-
-model.colors <- c(
-  'Fire Severity' = '#915984',
-  'Canopy' = '#98ba3c',
-  'Topography' = '#009ec4'
-)
-
-rm(df.50.raw)
 
 # ----- helper functions -----
 
@@ -202,6 +170,40 @@ cv_bam_swe <- function(formula, data, k_folds = 5) {
   )
 }
 
+
+# ----- balanced dataset -----
+df.50.balanced.0 <- readRDS(file.path(dir, 'df_50m_raw_balanced.rds'))
+df.50.balanced <- df.50.balanced.0 %>%
+  filter(fire != 'dixie') %>%
+  mutate(
+    fire = factor(
+      fire,
+      levels = c('caldor', 'Castle', 'creek'),
+      labels = c('Caldor', 'Castle', 'Creek') # capitalize
+    )) %>%
+  droplevels()
+
+# df.50.raw.test <- df.50 %>%
+#   group_by(fire) %>%
+#   slice_sample(n = 10000) %>%
+#   ungroup()
+
+# ----- plotting colors -----
+burn.cols <- c(
+  'unburned' = 'turquoise4',
+  'burned' = 'firebrick2'
+)
+ 
+
+model.colors <- c(
+  'Fire Severity' = '#915984',
+  'Canopy' = '#98ba3c',
+  'Topography' = '#009ec4'
+)
+
+rm(df.50.raw)
+
+
 # ----- correlation matrix -----
 all.vars <- c(
   'ht_zpcum6',
@@ -242,9 +244,7 @@ corrplot(
   diag = FALSE
 )
 
-# ============= Stage 1 Modeling - Single family predictors =============
-
-
+# ========================== Stage 1 Modeling - Single family predictors ==========================
 # ----- plot peak swe for all fires -----
 plot.df <- df.50.raw %>%
   select(fire, wy, swe_peak) %>%
@@ -2111,8 +2111,7 @@ p.stage1.presentation <- ggplot(
   )
 
 p.stage1.presentation
-# ============= Stage 2 Modeling - Combined Model =============
-
+# ========================== Stage 2 Modeling - Combined Model =======================================
 # --------------- Random Forest to explore interactions ---------------
 # ----- create reduced dataset for RF run -----
 # create a unique spatial frame
@@ -2890,6 +2889,9 @@ topo.results.step.5 <- topo.results.step
 
 
 # ----- plot BIC -----
+windowsFonts(
+  'Times New Roman' = windowsFont('Times New Roman')
+)
 
 # saved stepwise tables in order
 step.results <- list(
@@ -2981,38 +2983,48 @@ BIC.improvements.topo <- model.path %>%
 BIC.improvements.topo
 
 # plot
-ggplot(
+swe.topo.stepwise.plot <- ggplot(
   BIC.improvements.topo,
   aes(x = predictor_n, y = BIC)
 ) +
   geom_line() +
-  geom_point(size = 2) +
+  geom_point(
+    size = 2.5
+  ) +
+  geom_vline(
+    xintercept = 6.5,
+    linetype = 'dashed'
+  ) +
   scale_x_continuous(breaks = 1:7) +
   labs(
     x = 'Number of topographic predictors',
     y = 'BIC'
   ) +
-  theme_bw()
+  theme_bw() +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10)
+  )
 
-
-
-
-
-
-
+swe.topo.stepwise.plot
 
 
 
 # ---------- Topo k-value Selection ----------
-topo <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) 
+base.topo <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) 
             + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE)
 
-summary(topo)
-k.check(topo, subsample = 10000, n.rep = 400)
-plot(topo, pages = 1)
+summary(base.topo)
+k.check(base.topo, subsample = 10000, n.rep = 400)
+plot(base.topo, pages = 1)
+
 
 # --------------- Canopy Stepwise Selection ---------------
 # ----- Stepwise 1 -----
@@ -3032,7 +3044,7 @@ canopy.results.step <- data.frame()
 # baseline model including topo predictors
 base.formula <- 'sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 20)'
 
-base <- bam(as.formula(base.formula),
+base0 <- bam(as.formula(base.formula),
             data = df.50,
             method = 'fREML',
             discrete = TRUE)
@@ -3040,7 +3052,7 @@ base <- bam(as.formula(base.formula),
 canopy.results.step <- bind_rows(
   canopy.results.step,
   get.metrics.combined(
-    fitted.model = base,
+    fitted.model = base0,
     model.name = 'base'
   ) %>%
     mutate(added_var = NA_character_)
@@ -3621,7 +3633,7 @@ BIC.improvements.canopy <- model.path %>%
 
 BIC.improvements.canopy
 
-ggplot(
+swe.canopy.stepwise.plot <- ggplot(
   BIC.improvements.canopy,
   aes(x = predictor_n, y = BIC)
 ) +
@@ -3634,6 +3646,37 @@ ggplot(
   ) +
   theme_bw()
 
+windowsFonts(
+  'Times New Roman' = windowsFont('Times New Roman')
+)
+
+swe.canopy.stepwise.plot <- ggplot(
+  BIC.improvements.canopy,
+  aes(x = predictor_n, y = BIC)
+) +
+  geom_line() +
+  geom_point(size = 2.5) +
+  geom_vline(
+    xintercept = 4.5,
+    linetype = 'dashed'
+  ) +
+  scale_x_continuous(breaks = 0:7) +
+  labs(
+    x = 'Number of canopy predictors',
+    y = 'BIC'
+  ) +
+  theme_bw() +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10)
+  )
+
+swe.canopy.stepwise.plot
+
 
 # ---- plot BIC improvements through whole stepwise -----
 # saved stepwise tables in order
@@ -3641,16 +3684,13 @@ step.models <- list(
   `1` = base,
   `2` = base2,
   `3` = base3,
-  `4` = base4,
-  `5` = base5,
-  `6` = base.topo,
-  `7` = base7,
-  `8` = base8,
-  `9` = base9,
-  `10` = base10,
-  `11` = base11,
-  `12` = base12,
-  `13` = base13
+  `4` = base.topo,
+  `5` = base7,
+  `6` = base8,
+  `7` = base9,
+  `8` = base10,
+  `9` = base11,
+  `10` = base12
 )
 
 # extract metrics from each fitted model
@@ -3671,7 +3711,16 @@ model.path <- imap_dfr(
   }
 )
 
-ggplot(
+model.path <- model.path %>%
+  mutate(
+    stage = if_else(
+      predictor_n <= 6,
+      'Topography',
+      'Canopy'
+    )
+  )
+
+swe.canopy.stepwise.plot <- ggplot(
   model.path,
   aes(
     x = predictor_n,
@@ -3702,6 +3751,52 @@ ggplot(
     title = 'BIC during combined-model variable selection'
   ) +
   theme_bw()
+
+swe.canopy.stepwise.plot <- ggplot(
+  model.path,
+  aes(
+    x = predictor_n,
+    y = BIC,
+    color = stage
+  )
+) +
+  geom_line(
+    aes(group = 1),
+    color = 'grey50'
+  ) +
+  geom_point(size = 2.5) +
+  geom_vline(
+    xintercept = 10.5,
+    linetype = 'dashed'
+  ) +
+  scale_color_manual(
+    values = model.colors,
+    breaks = c('Topography', 'Canopy')
+  ) +
+  scale_x_continuous(
+    breaks = seq(
+      1,
+      max(model.path$predictor_n),
+      by = 1
+    )
+  ) +
+  labs(
+    x = 'Number of selected predictors',
+    y = 'BIC',
+    color = 'Predictor group'
+  ) +
+  theme_bw() +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10),
+    legend.position = 'bottom'
+  )
+
+swe.canopy.stepwise.plot
 
 # --- Delta BIC ---
 model.path <- model.path %>%
@@ -3750,6 +3845,10 @@ model.path %>%
     delta.dev.previous
   )
 
+# ----- both plots -----
+swe.topo.stepwise.plot
+swe.canopy.stepwise.plot
+
 # ---------- Canopy k-value Selection ----------
 # old model
 canopy <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10)
@@ -3772,23 +3871,98 @@ canopy <- bam(sqrt(swe_peak) ~ wy * fire
 k.check(canopy, subsample = 10000, n.rep = 10000)
 plot(canopy, pages = 3)
 
-# ------------------- new base model -----------------------------
+# ------------------- concurvity check -----------------------------
 # old model
 canopy <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10)
-              + s(tpi150, k = 10) + s(tpi2010, k = 10) + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 20)
-              + s(ht_zskew, k = 20),
+              + s(tpi150, k = 10) + s(tpi2010, k = 10) + s(ht_zmax, k = 10) + s(gap_percent, k = 10),
               data = df.50,
               method = 'fREML',
               discrete = TRUE)
 
-# # new experimental model
-# canopy <- bam(sqrt(swe_peak) ~ wy * fire
-#                  + s(elevation, by = wy, k = 20)
-#                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
-#                  + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zskew, by = fire, k = 10),
-#                  data = df.50,
-#                  method = 'fREML',
-#                  discrete = TRUE)
+# model keeping 4 canopy vars
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+                 + s(elevation, by = wy, k = 20)
+                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+                 + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 10) 
+                 + s(ht_zskew, k = 10),
+                 data = df.50,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+round(concurvity(canopy, full = TRUE), 3) 
+
+# dist_to_canopy_mean and zskew, have concurvity >0.90, gap_dist_to_canopy_mean has highest, so remove it and rerun
+
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+              + s(elevation, by = wy, k = 20)
+              + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+              + s(ht_zmax, k = 10) + s(gap_percent, k = 10)
+              + s(ht_zskew, k = 10),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+# zskew has concurvity >0.90, so remove it and rerun
+
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+              + s(elevation, by = wy, k = 20)
+              + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+              + s(ht_zmax, k = 10) + s(gap_percent, k = 10),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+round(concurvity(canopy, full = TRUE), 3) 
+
+# all concurvities now <0.90
+
+# add by = fire
+
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+              + s(elevation, by = wy, k = 20)
+              + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+              + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+# ----- look at smooths -----
+# canopy variables and fires
+canopy.vars <- c('ht_zmax', 'gap_percent', 'ht_zpcum2')
+fires <- c('Caldor', 'Creek', 'Castle')
+
+# extract smooth labels
+smooth.labels <- sapply(
+  canopy$smooth,
+  function(x) x$label
+)
+
+# plot canopy smooths
+par(mfrow = c(3, 3))
+
+for (var in canopy.vars) {
+  for (f in fires) {
+    
+    i <- which(
+      smooth.labels == paste0('s(', var, '):fire', f)
+    )
+    
+    plot(
+      canopy,
+      select = i,
+      shade = TRUE,
+      rug = FALSE,
+      scale = -1,
+      main = paste(var, '-', f),
+      xlab = var,
+      ylab = 'Partial effect on sqrt(SWE)'
+    )
+  }
+}
+
+par(mfrow = c(1, 1))
+
+
 # ------------------- Model Diagnostics ----------------------------
 
 # --- concurvity ---

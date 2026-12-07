@@ -2462,6 +2462,10 @@ topo.results.step.4 <- topo.results.step
 
 
 # ----- plot BIC -----
+windowsFonts(
+  'Times New Roman' = windowsFont('Times New Roman')
+)
+
 # saved stepwise tables in order
 step.results <- list(
   `1` = topo.results.step.1,
@@ -2550,18 +2554,33 @@ BIC.improvements.topo <- model.path %>%
 BIC.improvements.topo
 
 # plot
-ggplot(
+sdd.topo.stepwise.plot <- ggplot(
   BIC.improvements.topo,
   aes(x = predictor_n, y = BIC)
 ) +
   geom_line() +
-  geom_point(size = 2) +
+  geom_point(size = 2.5) +
+  geom_vline(
+    xintercept = 4.5,
+    linetype = 'dashed'
+  ) +
   scale_x_continuous(breaks = 1:7) +
   labs(
     x = 'Number of topographic predictors',
     y = 'BIC'
   ) +
-  theme_bw()
+  theme_bw() +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10)
+  )
+
+sdd.topo.stepwise.plot
+
 
 # ----- cv results for each step -----
 
@@ -2640,6 +2659,8 @@ plot(topo, pages = 1, scale = 0)
 
 # --------------- Canopy Stepwise Selection ---------------
 # ----- Stepwise 1 -----
+####NOTE: when going through and redoing code, just cut stepwise step after adding ht_zskew because it improves BIC by less than 100 (which is what we used as the threshold)
+
 canopy.vars <- c(
   'ht_zpcum6',
   'ht_zpcum1',
@@ -2654,7 +2675,7 @@ canopy.vars <- c(
 canopy.results.step <- data.frame()
 
 # baseline
-base.formula <- 'sdd ~ wy * fire + s(elevation, by = wy, k = 10) + s(rad_dtm_accum, k = 10) + s(aspect_sin, k = 10) + s(tpi1200, k = 10)'
+base.formula <- 'sdd ~ wy * fire + s(elevation, by = wy, k = 10) + s(rad_dtm_accum, k = 10) + s(aspect_sin, k = 10) + s(tpi1200, k = 10) + s(slope, k = 10)'
 
 base <- bam(as.formula(base.formula),
             data = df.500,
@@ -2802,7 +2823,7 @@ new.var.2 <- 'gap_dist_to_canopy_mean'
 
 # updated vars
 canopy.vars <- c(
-  'ht_zpcum6',
+ # 'ht_zpcum6', # correlation of 0.65 with dist to canopy mean
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -2876,11 +2897,10 @@ canopy.results.step %>%
 canopy.results.step.3 <- canopy.results.step
 
 # ----- stepwise 4 -----
-new.var.3 <- 'ht_zpcum6'
+new.var.3 <- 'gap_percent'
 
 # updated vars
 canopy.vars <- c(
-  'gap_percent',
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -2953,14 +2973,13 @@ canopy.results.step %>%
 canopy.results.step.4 <- canopy.results.step
 
 # ----- stepwise 5 -----
-new.var.4 <- 'gap_percent'
+new.var.4 <- 'ht_zskew'
 
 # updated vars
 canopy.vars <- c(
   'ht_zpcum1',
-  'ht_zpcum2',
-  'ht_zskew',
-  'ht_zkurt'
+  'ht_zpcum2'
+ # 'ht_zkurt' # correlation of 0.77 with zskew
 )
 
 
@@ -3028,84 +3047,9 @@ canopy.results.step %>%
 
 canopy.results.step.5 <- canopy.results.step
 
-# ----- stepwise 6 -----
-
-new.var.5 <- 'ht_zskew'
-
-# updated vars
-canopy.vars <- c(
-  'ht_zpcum1',
-  'ht_zpcum2'
-  # 'ht_zkurt' correlation of 0.77 with zskew
-)
 
 
-canopy.results.step <- data.frame()
-
-# new baseline formula
-new.base.formula <- paste0(base.formula, ' + s(', new.var.1, ', k = 20) + s(', new.var.2, ', k = 20) + s(', new.var.3, ', k = 20) + s(', new.var.4, ', k = 20) + s(', new.var.5, ', k = 20)')
-
-# new baseline model
-base <- bam(as.formula(new.base.formula),
-              data = df.500,
-              method = 'fREML',
-              discrete = TRUE)
-
-base.6.model <- base
-
-canopy.results.step <- bind_rows(
-  canopy.results.step,
-  get.metrics.combined(
-    fitted.model = base,
-    model.name = 'base'
-  ) %>%
-    mutate(
-      added_var = NA_character_
-    )
-)
-
-# test each additional variable
-for (var in canopy.vars) {
-  
-  model.formula <- as.formula(
-    paste0(new.base.formula, ' + s(', var, ', k = 20)')
-  )
-  
-  model <- bam(model.formula,
-               data = df.500,
-               method = 'fREML',
-               discrete = TRUE)
-  
-  # add results
-  canopy.results.step <- bind_rows(
-    canopy.results.step,
-    get.metrics.combined(
-      fitted.model = model,
-      model.name = paste0(' + ', var)
-    ) %>%
-      mutate(
-        added_var = var
-      )
-  )
-  
-}
-
-canopy.results.step <- canopy.results.step %>%
-  mutate(
-    BIC.base = BIC[is.na(added_var)],
-    delta.BIC = BIC - BIC.base,
-    delta.r.squared =
-      r.squared -
-      r.squared[is.na(added_var)]
-  )
-
-
-canopy.results.step %>%
-  arrange(BIC)
-
-canopy.results.step.6 <- canopy.results.step
-
-# remaining vars are correlated >0.7 with previously selected predictors
+# remaining vars are correlated >0.65 with previously selected predictors
 
 # ----- cv results for each step -----
 
@@ -3115,8 +3059,7 @@ canopy.step.models <- list(
   `3` = base.3.model,
   `4` = base.4.model,
   `5` = base.5.model,
-  `6` = base.6.model,
-  `7` = base.7.model
+  `6` = base.6.model
 )
 
 canopy.cv.fold.results <- imap_dfr(
@@ -3182,8 +3125,7 @@ step.results <- list(
   `2` = canopy.results.step.2,
   `3` = canopy.results.step.3,
   `4` = canopy.results.step.4,
-  `5` = canopy.results.step.5,
-  `6` = canopy.results.step.6
+  `5` = canopy.results.step.5
 )
 
 # best candidate from final step
@@ -3218,6 +3160,12 @@ model.path <- imap_dfr(
     # etc.
     predictor_n = step
   )
+
+# append best candidate from final step
+model.path <- bind_rows(
+  model.path,
+  final.selected
+)
 
 # check that exactly one baseline model was identified per step
 imap_dfr(
@@ -3258,30 +3206,39 @@ BIC.improvements.canopy <- model.path %>%
     delta.r.squared
   )
 
+BIC.improvements.canopy
+
 # plot
-ggplot(
-  model.path,
-  aes(
-    x = predictor_n,
-    y = BIC,
-    group = 1
-  )
+sdd.canopy.stepwise.plot <- ggplot(
+  BIC.improvements.canopy,
+  aes(x = predictor_n, y = BIC)
 ) +
   geom_line() +
-  geom_point(size = 2) +
+  geom_point(size = 2.5) +
+  geom_vline(
+    xintercept = 3.5,
+    linetype = 'dashed'
+  ) +
   scale_x_continuous(
-    breaks = seq(
-      1,
-      max(model.path$predictor_n),
-      by = 1
-    )
+    breaks = 0:max(BIC.improvements.canopy$predictor_n)
   ) +
   labs(
     x = 'Number of canopy predictors',
-    y = 'BIC',
-    title = 'BIC by number of canopy predictors'
+    y = 'BIC'
   ) +
-  theme_bw()
+  theme_bw() +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10)
+  )
+
+sdd.canopy.stepwise.plot
+
+
 
 # ----- plot BIC improvements through whole stepwise -----
 # topographic baseline models
@@ -3331,7 +3288,7 @@ model.path <- bind_rows(
   canopy.path
 )
 
-ggplot(
+sdd.canopy.stepwise.plot <- ggplot(
   model.path,
   aes(
     x = predictor_n,
@@ -3350,16 +3307,31 @@ ggplot(
   ) +
   labs(
     x = 'Number of selected predictors',
-    y = 'BIC',
-    title = 'BIC through forward stepwise selection'
+    y = 'BIC'
   ) +
   theme_bw()
 
+sdd.canopy.stepwise.plot <- sdd.canopy.stepwise.plot +
+  labs(title = NULL) +
+  theme(
+    text = element_text(
+      family = 'Times New Roman',
+      size = 10
+    ),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 10)
+  )
 
+sdd.canopy.stepwise.plot
+
+
+
+# ----- current model ----
+# chosen using BIC threshold of 100
 # ---------- Canopy k-value Selection ----------
 
 # add in by = fire
-model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(ht_zmax, by = fire, k = 20) + s(gap_percent, by = fire, k = 20),
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 20) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 20),
               data = df.500,
               method = 'fREML',
               discrete = TRUE)
@@ -3369,10 +3341,24 @@ plot(model.sdd, pages = 3)
 
 # -------- Model Diagnostics -----------
 
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 20) + s(gap_dist_to_canopy_mean, k = 20) + s(gap_percent, k = 20),
+                 data = df.500,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+
 # --- concurvity ---
 concurvity(model.sdd, full = TRUE) 
-conc <- concurvity(model.sdd, full = FALSE)
-round(conc$estimate, 2)
+
+# gap_dist_to_canopy_mean has concuvity of 0.96, so remove and rerun
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 20) + s(gap_percent, k = 20),
+                 data = df.500,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+concurvity(model.sdd, full = TRUE) 
 
 
 # --- Residuals check ---
