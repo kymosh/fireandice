@@ -1,4 +1,4 @@
-packages <- c('mgcv', 'ggplot2', 'pdp', 'dplyr', 'purrr')
+packages <- c('mgcv', 'ggplot2', 'pdp', 'tidyr', 'dplyr', 'purrr')
 install.packages(setdiff(packages, rownames(installed.packages())))
 lapply(packages, library, character.only = T)
 
@@ -249,25 +249,18 @@ get.metrics.combined <- function(fitted.model, model.name) {
 model.swe <- bam(sqrt(swe_peak) ~ wy * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
-                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10),
+                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zpcum2, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
 
-# experimental model
-model.swe <- bam(sqrt(swe_peak) ~ wy * fire
-                 + s(elevation, by = wy, k = 20)
-                 + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
-                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zpcum2, by = fire, k = 10),
-                 data = df.50,
-                 method = 'fREML',
-                 discrete = TRUE)
+
 
 # + burned status
 model.swe.burned <- bam(sqrt(swe_peak) ~ wy * fire + burned * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
-                 + s(ht_zmax, by = fire_burned, k = 10) + s(gap_percent, by = fire_burned, k = 10),
+                 + s(ht_zmax, by = fire_burned, k = 10) + s(gap_percent, by = fire_burned, k = 10) + s(ht_zpcum2, by = burned, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
@@ -429,9 +422,6 @@ beta.sim <- MASS::mvrnorm(
   Sigma = vcov(model.swe)
 )
 # --------------- gap percent ----------------
-
-
-
 # --- predict ---
 gap.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
   
@@ -494,11 +484,6 @@ gap.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
   })
 })
 
-# gap.rug <- df.50 %>%
-#   group_by(fire) %>%
-#   slice_sample(n = 3000) %>%
-#   ungroup()
-
 # --- observed density for gap percent ---
 
 gap.density.0 <- df.50 %>%
@@ -541,34 +526,6 @@ gap.density <- gap.density.0 %>%
   filter(!is.na(swe_peak)
       #   ,fire != 'Castle')
   )
-
-# # --- Identify thresholds/optima ---
-# gap.optimum <- gap.pred %>%
-#   group_by(fire) %>%
-#   summarise(
-#     max.swe = max(swe_peak),
-#     
-#     gap.at.max = gap_percent[which.max(swe_peak)],
-#     
-#     threshold.95 = 0.95 * max.swe,
-#     
-#     gap.95.low = min(
-#       gap_percent[swe_peak >= threshold.95]
-#     ),
-#     
-#     gap.95.high = max(
-#       gap_percent[swe_peak >= threshold.95]
-#     )
-#   )
-# 
-# gap.optimum
-
-
-# # filter out Castle
-# gap.pred.plot <- gap.pred %>%
-#   filter(fire != 'Castle')
-# gap.optimum.plot <- gap.optimum %>%
-#   filter(fire != 'Castle') 
 
 
 
@@ -951,7 +908,6 @@ saveRDS(
 )
 # ------------------ combined plot -------------------
 library(patchwork)
-library(grid)
 
 # ----- common theme -----
 
@@ -976,8 +932,7 @@ optimum.theme <- theme_classic(
       size = 10,
       color = 'black'
     ),
-    legend.title = element_text(size = 10),
-    legend.text = element_text(size = 10),
+    legend.position = 'none',
     plot.margin = margin(
       t = 5,
       r = 5,
@@ -986,37 +941,12 @@ optimum.theme <- theme_classic(
     )
   )
 
-# ----- extract legend with updated formatting -----
-
-gap.legend <- cowplot::get_legend(
-  p.gap.opt +
-    guides(size = guide_legend()) +
-    optimum.theme +
-    theme(
-      legend.position = 'right'
-    )
-)
-
-# ----- create top row -----
-
-gap.row <- (
-  p.gap.opt |
-    wrap_elements(gap.legend)
-) +
-  plot_layout(
-    widths = c(2, 1),
-    guides = 'keep'
-  )
-
 # ----- combine plots -----
 
 canopy.optimum.fig <- (
-  gap.row /
+  p.gap.opt /
     p.ht.opt
-) +
-  plot_layout(
-    guides = 'keep'
-  ) &
+) &
   optimum.theme &
   scale_y_continuous(
     limits = c(0.38, 0.82),
@@ -1034,621 +964,6 @@ ggsave(
   dpi = 300,
   bg = 'white'
 )
-
-
-# ----------------------------------- ** OPTIMUM CANOPY CONDITIONS ** ------------------------------------
-# ---------- gap percent x max canopy height ----------
-# ---------- creek -----
-
-df.creek.marg <- df.pred %>%
-  filter(fire == 'Creek')
-
-# --- observed canopy combinations ---
-
-canopy.combos <- df.creek %>%
-  mutate(
-    gap_bin = round(gap_percent / 2) * 2, # round gap_percent to nearest 2%
-    ht_bin = round(ht_zmax / 2) * 2 # round ht_zmax to nearest 2m
-  ) %>%
-  count(gap_bin, ht_bin, name = 'n') %>% # count how many are in each bin 
-  filter(n >= 100) # keep only when there's a sufficient number of obs
-
-# --- marginal predictions across observed canopy combinations ---
-
-canopy.combos$pred.swe <- NA_real_
-
-for (i in seq_len(nrow(canopy.combos))) {
-  
-  # Assign one observed canopy combination to all observations in the marginalization sample.
-  # All other model predictors retain their observed values.
-  newdata <- df.creek.marg %>%
-    mutate(
-      gap_percent = canopy.combos$gap_bin[i],
-      ht_zmax = canopy.combos$ht_bin[i]
-    )
-  
-  # Predict sqrt(SWE) for all background observations.
-  pred <- predict(
-    model.swe,
-    newdata = newdata,
-    type = 'response'
-  )
-
-  # Back-transform the marginal mean to SWE.
-  canopy.combos$pred.swe[i] <- mean(pred^2)
-}
-
-plot.grid <- expand.grid(
-  gap_bin = seq(
-    min(canopy.combos$gap_bin),
-    max(canopy.combos$gap_bin),
-    by = 2
-  ),
-  ht_bin = seq(
-    min(canopy.combos$ht_bin),
-    max(canopy.combos$ht_bin),
-    by = 2
-  )
-) %>%
-  left_join(
-    canopy.combos,
-    by = c('gap_bin', 'ht_bin'))
-
-# ----- results summary -----
-
-# maximum predicted SWE
-max.swe <- max(canopy.combos$pred.swe, na.rm = TRUE)
-
-# minimum predicted SWE
-min.swe <- min(canopy.combos$pred.swe, na.rm = TRUE)
-
-# 95% of maximum
-threshold.95 <- 0.95 * max.swe
-
-# exact maximum
-optimum <- canopy.combos %>%
-  filter(pred.swe == max.swe)
-
-# canopy combinations within 95% of maximum
-optimum.95 <- canopy.combos %>%
-  filter(pred.swe >= threshold.95)
-
-# summarize results
-optimum.summary <- tibble(
-  min_pred_swe = min.swe,
-  max_pred_swe = max.swe,
-  swe_range = max.swe - min.swe,
-  
-  optimum_gap = optimum$gap_bin[1],
-  optimum_height = optimum$ht_bin[1],
-  
-  threshold_95 = threshold.95,
-  
-  gap_95_min = min(optimum.95$gap_bin),
-  gap_95_max = max(optimum.95$gap_bin),
-  
-  height_95_min = min(optimum.95$ht_bin),
-  height_95_max = max(optimum.95$ht_bin),
-  
-  n_combos_95 = nrow(optimum.95)
-)
-
-optimum.summary <- optimum.summary %>%
-  mutate(
-    swe_difference_pct = 
-      (max_pred_swe - min_pred_swe) / min_pred_swe * 100
-  )
-
-print(optimum.summary, width = Inf)
-
-
-# ----- exploring results -----
-creek.interaction <- canopy.combos %>%
-  mutate(
-    gap_group = cut(
-      gap_bin,
-      breaks = c(0, 50, 75, 90, 100),
-      labels = c('0–50%', '50–75%', '75–90%', '90–100%'),
-      include.lowest = TRUE
-    )
-  ) %>%
-  group_by(gap_group, ht_bin) %>%
-  summarise(
-    pred.swe = mean(pred.swe),
-    .groups = 'drop'
-  )
-
-ggplot(
-  creek.interaction,
-  aes(
-    x = ht_bin,
-    y = pred.swe,
-    color = gap_group
-  )
-) +
-  geom_line(linewidth = 1) +
-  labs(
-    x = 'Maximum canopy height (m)',
-    y = 'Predicted SWE (m)',
-    color = 'Gap percent'
-  ) +
-  theme_classic()
-
-creek.height <- canopy.combos %>%
-  filter(gap_bin %in% c(40, 60, 80, 96))
-
-ggplot(
-  creek.height,
-  aes(
-    x = ht_bin,
-    y = pred.swe,
-    color = factor(gap_bin)
-  )
-) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 1.5) +
-  labs(
-    x = 'Maximum canopy height (m)',
-    y = 'Predicted SWE (m)',
-    color = 'Gap percent'
-  ) +
-  theme_classic()
-# ----- plot -----
-p.creek.optimum <- ggplot(
-  plot.grid,
-  aes(
-    x = gap_bin,
-    y = ht_bin
-  )
-) +
-  
-  # marginal predicted SWE
-  geom_tile(
-    aes(fill = pred.swe),
-    width = 2,
-    height = 2
-  ) +
-  
-  # # boundary around >= 95% of maximum
-  # geom_contour(
-  #   aes(z = optimum.95),
-  #   breaks = 0.5,
-  #   color = 'grey60',
-  #   linewidth = 0.8
-  # ) +
-  
-  # color fill
-  scale_fill_viridis_c(
-    option = 'viridis',
-    na.value = NA,
-    name = 'Predicted SWE (m)'
-  ) +
-  
-  
-  labs(
-    title = 'Creek',
-    x = 'Gap percent',
-    y = 'Maximum canopy height (m)',
-    fill = 'Predicted SWE (m)'
-  ) +
-  
-  theme_classic() 
-
-p.creek.optimum
-# ---------- castle -----
-
-# subset to Castle
-df.castle <- df.50 %>%
-  filter(fire == 'Castle') %>%
-  mutate(
-    fire = factor(
-      'Castle',
-      levels = levels(model.frame(model.swe)$fire)
-    )
-  )
-
-
-# --- observed canopy combinations ---
-
-canopy.combos.castle <- df.castle %>%
-  mutate(
-    gap_bin = round(gap_percent / 2) * 2,
-    ht_bin = round(ht_zmax / 2) * 2
-  ) %>%
-  count(gap_bin, ht_bin, name = 'n') %>%
-  filter(n >= 100)
-
-nrow(canopy.combos.castle)
-summary(canopy.combos.castle$n)
-
-# --- marginalization sample ---
-
-set.seed(61)
-
-df.castle.marg <- df.castle %>%
-  group_by(wy, burned) %>%
-  slice_sample(n = 1000) %>%
-  ungroup()
-
-
-# --- marginal predictions ---
-
-canopy.combos.castle$pred.sqrt <- NA_real_
-canopy.combos.castle$pred.swe <- NA_real_
-
-for (i in seq_len(nrow(canopy.combos.castle))) {
-  
-  newdata <- df.castle.marg %>%
-    mutate(
-      gap_percent = canopy.combos.castle$gap_bin[i],
-      ht_zmax = canopy.combos.castle$ht_bin[i]
-    )
-  
-  pred <- predict(
-    model.swe,
-    newdata = newdata,
-    type = 'response'
-  )
-  
-  canopy.combos.castle$pred.sqrt[i] <- mean(pred)
-  canopy.combos.castle$pred.swe[i] <- mean(pred)^2
-}
-
-
-# --- identify optimum ---
-
-max.swe.castle <- max(
-  canopy.combos.castle$pred.swe,
-  na.rm = TRUE
-)
-
-threshold.95.castle <- 0.95 * max.swe.castle
-
-optimum.castle <- canopy.combos.castle %>%
-  filter(pred.swe == max.swe.castle)
-
-optimum.95.castle <- canopy.combos.castle %>%
-  filter(pred.swe >= threshold.95.castle)
-
-optimum.castle
-
-optimum.95.castle %>%
-  summarise(
-    gap.low = min(gap_bin),
-    gap.high = max(gap_bin),
-    ht.low = min(ht_bin),
-    ht.high = max(ht_bin),
-    n.combinations = n()
-  )
-
-# --- plotting grid ---
-
-plot.grid.castle <- expand.grid(
-  gap_bin = seq(
-    min(canopy.combos.castle$gap_bin),
-    max(canopy.combos.castle$gap_bin),
-    by = 2
-  ),
-  ht_bin = seq(
-    min(canopy.combos.castle$ht_bin),
-    max(canopy.combos.castle$ht_bin),
-    by = 2
-  )
-) %>%
-  left_join(
-    canopy.combos.castle,
-    by = c('gap_bin', 'ht_bin')
-  ) %>%
-  mutate(
-    optimum.95 = ifelse(
-      !is.na(pred.swe) &
-        pred.swe >= threshold.95.castle,
-      1,
-      0
-    )
-  )
-
-# --- plot ---
-ggplot(
-  plot.grid.castle,
-  aes(
-    x = gap_bin,
-    y = ht_bin
-  )
-) +
-  
-  # marginal predicted SWE
-  geom_tile(
-    aes(fill = pred.swe),
-    width = 2,
-    height = 2
-  ) +
-  
-  # boundary around >= 95% of maximum
-  geom_contour(
-    aes(z = optimum.95),
-    breaks = 0.5,
-    color = 'grey60',
-    linewidth = 0.8
-  ) +
-  
-  # color fill
-  scale_fill_viridis_c(
-    option = 'viridis',
-    na.value = NA,
-    name = 'Predicted SWE (m)'
-  ) +
-  
-  labs(
-    x = 'Gap percent',
-    y = 'Maximum canopy height (m)',
-    fill = 'Predicted SWE (m)'
-  ) +
-  
-  theme_bw()
-
-
-
-
-# ---------- caldor -----
-
-# --- observed canopy combinations ---
-
-canopy.combos.caldor <- df.caldor %>%
-  mutate(
-    gap_bin = round(gap_percent / 2) * 2,
-    ht_bin = round(ht_zmax / 2) * 2
-  ) %>%
-  count(gap_bin, ht_bin, name = 'n') %>%
-  filter(n >= 100)
-
-
-# --- marginalization sample ---
-df.caldor.marg <- df.pred %>%
-  filter(fire == 'Caldor')
-
-
-# --- marginal predictions ---
-
-canopy.combos.caldor$pred.swe <- NA_real_
-
-for (i in seq_len(nrow(canopy.combos.caldor))) {
-  
-  # assign one canopy combination while retaining all other observed conditions in the marginalization sample
-  newdata <- df.caldor.marg %>%
-    mutate(
-      gap_percent = canopy.combos.caldor$gap_bin[i],
-      ht_zmax = canopy.combos.caldor$ht_bin[i]
-    )
-  
-  # predict sqrt(SWE)
-  pred <- predict(
-    model.swe,
-    newdata = newdata,
-    type = 'response'
-  )
-  
-  # back-transform SWE
-  canopy.combos.caldor$pred.swe[i] <- mean(pred^2)
-}
-
-# --- plotting grid ---
-
-plot.grid.caldor <- expand.grid(
-  gap_bin = seq(
-    min(canopy.combos.caldor$gap_bin),
-    max(canopy.combos.caldor$gap_bin),
-    by = 2
-  ),
-  ht_bin = seq(
-    min(canopy.combos.caldor$ht_bin),
-    max(canopy.combos.caldor$ht_bin),
-    by = 2
-  )
-) %>%
-  left_join(
-    canopy.combos.caldor,
-    by = c('gap_bin', 'ht_bin')
-  )
-
-# ----- results summary -----
-
-# --- identify optimum ---
-
-max.swe.caldor <- max(
-  canopy.combos.caldor$pred.swe,
-  na.rm = TRUE
-)
-
-threshold.95.caldor <- 0.95 * max.swe.caldor
-
-optimum.caldor <- canopy.combos.caldor %>%
-  filter(pred.swe == max.swe.caldor)
-
-optimum.95.caldor <- canopy.combos.caldor %>%
-  filter(pred.swe >= threshold.95.caldor)
-
-optimum.95.caldor %>%
-  summarise(
-    gap.low = min(gap_bin),
-    gap.high = max(gap_bin),
-    ht.low = min(ht_bin),
-    ht.high = max(ht_bin),
-    n.combinations = n()
-  )
-
-min.swe.caldor <- min(
-  canopy.combos.caldor$pred.swe,
-  na.rm = TRUE
-)
-
-optimum.summary.caldor <- tibble(
-  min_pred_swe = min.swe.caldor,
-  max_pred_swe = max.swe.caldor,
-  swe_range = max.swe.caldor - min.swe.caldor,
-  
-  optimum_gap = optimum.caldor$gap_bin[1],
-  optimum_height = optimum.caldor$ht_bin[1],
-  
-  threshold_95 = threshold.95.caldor,
-  
-  gap_95_min = min(optimum.95.caldor$gap_bin),
-  gap_95_max = max(optimum.95.caldor$gap_bin),
-  
-  height_95_min = min(optimum.95.caldor$ht_bin),
-  height_95_max = max(optimum.95.caldor$ht_bin),
-  
-  n_combos_95 = nrow(optimum.95.caldor)
-) %>%
-  mutate(
-    swe_difference_pct =
-      (max_pred_swe - min_pred_swe) /
-      min_pred_swe * 100
-  )
-
-print(optimum.summary.caldor, width = Inf)
-
-# ----- plot -----
-p.caldor.optimum <- ggplot(
-  plot.grid.caldor,
-  aes(
-    x = gap_bin,
-    y = ht_bin
-  )
-) +
-  
-  # marginal predicted SWE
-  geom_tile(
-    aes(fill = pred.swe),
-    width = 2,
-    height = 2
-  ) +
-  
-  # # boundary around >= 95% of maximum
-  # geom_contour(
-  #   aes(z = optimum.95),
-  #   breaks = 0.5,
-  #   color = 'grey60',
-  #   linewidth = 0.8
-  # ) +
-  
-  # color fill
-  scale_fill_viridis_c(
-    option = 'viridis',
-    na.value = NA,
-    name = 'Predicted SWE (m)'
-  ) +
-  
-  labs(
-    title = 'Caldor',
-    x = 'Gap percent',
-    y = 'Maximum canopy height (m)',
-    fill = 'Predicted SWE (m)'
-  ) +
-  
-  theme_classic()
-
-p.caldor.optimum
-
-
-# ----- identify contiguous optimum regions -----
-
-# coordinates of all >= 95% optimum bins
-opt.cells <- optimum.95.caldor %>%
-  select(gap_bin, ht_bin, pred.swe)
-
-# function to identify connected regions
-find.regions <- function(df, bin.size = 2) {
-  
-  df$region <- NA_integer_
-  region.id <- 0
-  
-  for (i in seq_len(nrow(df))) {
-    
-    # skip cells already assigned to a region
-    if (!is.na(df$region[i])) next
-    
-    region.id <- region.id + 1
-    
-    # start a new region with this cell
-    queue <- i
-    df$region[i] <- region.id
-    
-    while (length(queue) > 0) {
-      
-      current <- queue[1]
-      queue <- queue[-1]
-      
-      # find cells sharing an edge with the current cell
-      neighbors <- which(
-        (
-          abs(df$gap_bin - df$gap_bin[current]) == bin.size &
-            df$ht_bin == df$ht_bin[current]
-        ) |
-          (
-            abs(df$ht_bin - df$ht_bin[current]) == bin.size &
-              df$gap_bin == df$gap_bin[current]
-          )
-      )
-      
-      # only consider cells not already assigned
-      neighbors <- neighbors[is.na(df$region[neighbors])]
-      
-      if (length(neighbors) > 0) {
-        df$region[neighbors] <- region.id
-        queue <- c(queue, neighbors)
-      }
-    }
-  }
-  
-  df
-}
-
-opt.regions.caldor <- find.regions(
-  opt.cells,
-  bin.size = 2
-)
-
-region.summary.caldor <- opt.regions.caldor %>%
-  group_by(region) %>%
-  summarise(
-    n.bins = n(),
-    
-    gap.low = min(gap_bin),
-    gap.high = max(gap_bin),
-    
-    ht.low = min(ht_bin),
-    ht.high = max(ht_bin),
-    
-    max.swe = max(pred.swe),
-    
-    gap.at.max = gap_bin[which.max(pred.swe)],
-    ht.at.max = ht_bin[which.max(pred.swe)],
-    
-    .groups = 'drop'
-  ) %>%
-  arrange(desc(max.swe))
-
-region.summary.caldor
-
-
-
-# -------- combined plot --------
-p.optimum.combined <- (
-  p.caldor.optimum |
-    p.creek.optimum
-) &
-  theme(
-    plot.title = element_text(
-      face = 'bold',
-      size = 11,
-      hjust = 0.5
-    )
-  )
-
-p.optimum.combined
-
-
 
 # ----------------------------------- ** BURN EFFECTS ** --------------------------------------------------
 # ----- set scale once -----
@@ -1702,91 +1017,91 @@ gap.ranges.common <- gap.ranges.burn %>%
 burn.levels <- levels(df.50$burned)
 
 # --- predictions ---
-# gap.burn.pred <- map_dfr(
-#   levels(df.pred$fire),
-#   function(fire.name) {
-#     
-#     # prediction sample for this fire
-#     df.fire <- df.pred %>%
-#       filter(fire == fire.name) %>%
-#       droplevels()
-#     
-#     # shared supported gap range
-#     fire.range <- gap.ranges.common %>%
-#       filter(fire == fire.name)
-#     
-#     gap.seq <- seq(
-#       fire.range$gap.low,
-#       fire.range$gap.high,
-#       length.out = 100
-#     )
-#     
-#     map_dfr(
-#       burn.levels,
-#       function(burn.value) {
-#         
-#         map_dfr(
-#           gap.seq,
-#           function(gap.value) {
-#             
-#             newdata <- df.fire %>%
-#               mutate(
-#                 gap_percent = gap.value,
-#                 burned = factor(
-#                   burn.value,
-#                   levels = levels(df.50$burned)
-#                 ),
-#                 fire_burned = interaction(
-#                   fire,
-#                   burned,
-#                   sep = '_'
-#                 ),
-#                 fire_burned = factor(
-#                   fire_burned,
-#                   levels = levels(df.50$fire_burned)
-#                 )
-#               )
-#             
-#             # central prediction
-#             pred <- predict(
-#               model.swe.burned,
-#               newdata = newdata,
-#               type = 'response'
-#             )
-#             
-#             fit <- mean(pred^2)
-#             
-#             # linear predictor matrix
-#             Xp <- predict(
-#               model.swe.burned,
-#               newdata = newdata,
-#               type = 'lpmatrix'
-#             )
-#             
-#             # predictions for simulated coefficients
-#             sim.sqrt.swe <- Xp %*% t(beta.sim.burned)
-#             
-#             # back-transform each observation, then average
-#             sim.swe <- colMeans(sim.sqrt.swe^2)
-#             
-#             tibble(
-#               fire = fire.name,
-#               burned = burn.value,
-#               gap_percent = gap.value,
-#               swe_peak = fit,
-#               lower = quantile(sim.swe, 0.025),
-#               upper = quantile(sim.swe, 0.975)
-#             
-#             )
-#           }
-#         )
-#       }
-#     )
-#   }
-# )
-# 
-# saveRDS(gap.burn.pred, 'data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
-gap.burn.pred <- readRDS('data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
+gap.burn.pred <- map_dfr(
+  levels(df.pred$fire),
+  function(fire.name) {
+
+    # prediction sample for this fire
+    df.fire <- df.pred %>%
+      filter(fire == fire.name) %>%
+      droplevels()
+
+    # shared supported gap range
+    fire.range <- gap.ranges.common %>%
+      filter(fire == fire.name)
+
+    gap.seq <- seq(
+      fire.range$gap.low,
+      fire.range$gap.high,
+      length.out = 100
+    )
+
+    map_dfr(
+      burn.levels,
+      function(burn.value) {
+
+        map_dfr(
+          gap.seq,
+          function(gap.value) {
+
+            newdata <- df.fire %>%
+              mutate(
+                gap_percent = gap.value,
+                burned = factor(
+                  burn.value,
+                  levels = levels(df.50$burned)
+                ),
+                fire_burned = interaction(
+                  fire,
+                  burned,
+                  sep = '_'
+                ),
+                fire_burned = factor(
+                  fire_burned,
+                  levels = levels(df.50$fire_burned)
+                )
+              )
+
+            # central prediction
+            pred <- predict(
+              model.swe.burned,
+              newdata = newdata,
+              type = 'response'
+            )
+
+            fit <- mean(pred^2)
+
+            # linear predictor matrix
+            Xp <- predict(
+              model.swe.burned,
+              newdata = newdata,
+              type = 'lpmatrix'
+            )
+
+            # predictions for simulated coefficients
+            sim.sqrt.swe <- Xp %*% t(beta.sim.burned)
+
+            # back-transform each observation, then average
+            sim.swe <- colMeans(sim.sqrt.swe^2)
+
+            tibble(
+              fire = fire.name,
+              burned = burn.value,
+              gap_percent = gap.value,
+              swe_peak = fit,
+              lower = quantile(sim.swe, 0.025),
+              upper = quantile(sim.swe, 0.975)
+
+            )
+          }
+        )
+      }
+    )
+  }
+)
+
+saveRDS(gap.burn.pred, 'data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
+# gap.burn.pred <- readRDS('data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
 
 # --- observed density by fire x burned x gap bin ---
 gap.burn.density.0 <- df.50 %>%
@@ -1835,20 +1150,13 @@ gap.burn.density <- gap.burn.density.0 %>%
   ungroup() %>%
   filter(!is.na(swe_peak))
 
-# filter out castle
-gap.burn.pred.plot <- gap.burn.pred %>%
-  mutate(
-    fire = factor(
-      fire,
-      levels = fire.levels)) %>%
-  filter(fire != 'Castle') 
 
 gap.burn.density.plot <- gap.burn.density %>%
   mutate(
     fire = factor(
       fire,
-      levels = fire.levels)) %>%
-  filter(fire != 'Castle')
+      levels = fire.levels))
+
 # ----- plot -----
 p.gap.burn <- ggplot(
   gap.burn.pred.plot,
@@ -1909,6 +1217,7 @@ p.gap.burn <- ggplot(
     legend.position = 'none'
   )
 
+p.gap.burn
 
 
 # --------------- Zmax ---------------
@@ -1939,90 +1248,90 @@ ht.ranges.common <- ht.ranges.burn %>%
   )
 
 # ----- predictions -----
-# ht.burn.pred <- map_dfr(
-#   levels(df.pred$fire),
-#   function(fire.name) {
-#     
-#     # prediction sample for this fire
-#     df.fire <- df.pred %>%
-#       filter(fire == fire.name) %>%
-#       droplevels()
-#     
-#     # shared supported height range
-#     fire.range <- ht.ranges.common %>%
-#       filter(fire == fire.name)
-#     
-#     ht.seq <- seq(
-#       fire.range$ht.low,
-#       fire.range$ht.high,
-#       length.out = 100
-#     )
-#     
-#     map_dfr(
-#       burn.levels,
-#       function(burn.value) {
-#         
-#         map_dfr(
-#           ht.seq,
-#           function(ht.value) {
-#             
-#             newdata <- df.fire %>%
-#               mutate(
-#                 ht_zmax = ht.value,
-#                 burned = factor(
-#                   burn.value,
-#                   levels = levels(df.50$burned)
-#                 ),
-#                 fire_burned = interaction(
-#                   fire,
-#                   burned,
-#                   sep = '_'
-#                 ),
-#                 fire_burned = factor(
-#                   fire_burned,
-#                   levels = levels(df.50$fire_burned)
-#                 )
-#               )
-#             
-#             # central prediction
-#             pred <- predict(
-#               model.swe.burned,
-#               newdata = newdata,
-#               type = 'response'
-#             )
-#             
-#             fit <- mean(pred^2)
-#             
-#             # linear predictor matrix
-#             Xp <- predict(
-#               model.swe.burned,
-#               newdata = newdata,
-#               type = 'lpmatrix'
-#             )
-#             
-#             # predictions for simulated coefficients
-#             sim.sqrt.swe <- Xp %*% t(beta.sim.burned)
-#             
-#             # back-transform each observation, then average
-#             sim.swe <- colMeans(sim.sqrt.swe^2)
-#             
-#             tibble(
-#               fire = fire.name,
-#               burned = burn.value,
-#               ht_zmax = ht.value,
-#               swe_peak = fit,
-#               lower = quantile(sim.swe, 0.025),
-#               upper = quantile(sim.swe, 0.975)
-#             )
-#           }
-#         )
-#       }
-#     )
-#   }
-# )
-# 
-# saveRDS(ht.burn.pred, 'data/processed/processed/rds/swe_ht_burn_marginalpredictions.rds')
-ht.burn.pred <- readRDS('data/processed/processed/rds/swe_ht_burn_marginalpredictions.rds')
+ht.burn.pred <- map_dfr(
+  levels(df.pred$fire),
+  function(fire.name) {
+
+    # prediction sample for this fire
+    df.fire <- df.pred %>%
+      filter(fire == fire.name) %>%
+      droplevels()
+
+    # shared supported height range
+    fire.range <- ht.ranges.common %>%
+      filter(fire == fire.name)
+
+    ht.seq <- seq(
+      fire.range$ht.low,
+      fire.range$ht.high,
+      length.out = 100
+    )
+
+    map_dfr(
+      burn.levels,
+      function(burn.value) {
+
+        map_dfr(
+          ht.seq,
+          function(ht.value) {
+
+            newdata <- df.fire %>%
+              mutate(
+                ht_zmax = ht.value,
+                burned = factor(
+                  burn.value,
+                  levels = levels(df.50$burned)
+                ),
+                fire_burned = interaction(
+                  fire,
+                  burned,
+                  sep = '_'
+                ),
+                fire_burned = factor(
+                  fire_burned,
+                  levels = levels(df.50$fire_burned)
+                )
+              )
+
+            # central prediction
+            pred <- predict(
+              model.swe.burned,
+              newdata = newdata,
+              type = 'response'
+            )
+
+            fit <- mean(pred^2)
+
+            # linear predictor matrix
+            Xp <- predict(
+              model.swe.burned,
+              newdata = newdata,
+              type = 'lpmatrix'
+            )
+
+            # predictions for simulated coefficients
+            sim.sqrt.swe <- Xp %*% t(beta.sim.burned)
+
+            # back-transform each observation, then average
+            sim.swe <- colMeans(sim.sqrt.swe^2)
+
+            tibble(
+              fire = fire.name,
+              burned = burn.value,
+              ht_zmax = ht.value,
+              swe_peak = fit,
+              lower = quantile(sim.swe, 0.025),
+              upper = quantile(sim.swe, 0.975)
+            )
+          }
+        )
+      }
+    )
+  }
+)
+
+saveRDS(ht.burn.pred, 'data/processed/processed/rds/swe_ht_burn_marginalpredictions.rds')
+# ht.burn.pred <- readRDS('data/processed/processed/rds/swe_ht_burn_marginalpredictions.rds')
 
 # restore correct order of fires
 ht.burn.pred <- ht.burn.pred %>%
@@ -2201,11 +1510,6 @@ print(gap.burn.summary, width = Inf)
 print(ht.burn.summary, width = Inf)
 # -------------- Combined Plot ----------------
 library(patchwork)
-library(grid)
-
-# -------------- Combined Plot ----------------
-library(patchwork)
-library(grid)
 
 # ----- common theme -----
 
@@ -2230,7 +1534,9 @@ optimum.theme <- theme_classic(
       size = 10,
       color = 'black'
     ),
-    legend.title = element_text(size = 10),
+    legend.position = 'bottom',
+    legend.direction = 'horizontal',
+    legend.title = element_blank(),
     legend.text = element_text(size = 10),
     plot.margin = margin(
       t = 5,
@@ -2240,44 +1546,23 @@ optimum.theme <- theme_classic(
     )
   )
 
-# ----- extract legend with updated formatting -----
-
-gap.legend <- cowplot::get_legend(
-  p.gap.burn +
-    guides(
-      size = guide_legend(order = 1),
-      color = guide_legend(order = 2),
-      fill = 'none'
-    ) +
-    optimum.theme +
-    theme(
-      legend.position = 'right',
-      legend.box = 'vertical',
-      legend.spacing.y = unit(0.5, 'cm')
-    )
-)
-
-# ----- create top row -----
-
-gap.row <- (
-  p.gap.burn |
-    wrap_elements(gap.legend)
-) +
-  plot_layout(
-    widths = c(2, 1),
-    guides = 'keep'
-  )
-
 # ----- combine plots -----
 
 canopy.burn.fig <- (
-  gap.row /
+  p.gap.burn /
     p.ht.burn
 ) +
   plot_layout(
-    guides = 'keep'
+    guides = 'collect'
   ) &
   optimum.theme &
+  guides(
+    size = 'none',
+    fill = 'none',
+    color = guide_legend(
+      override.aes = list(size = 2)
+    )
+  ) &
   scale_y_continuous(
     limits = c(0.38, 0.82),
     breaks = seq(0.4, 0.8, 0.1)
