@@ -2659,7 +2659,6 @@ plot(topo, pages = 1, scale = 0)
 
 # --------------- Canopy Stepwise Selection ---------------
 # ----- Stepwise 1 -----
-####NOTE: when going through and redoing code, just cut stepwise step after adding ht_zskew because it improves BIC by less than 100 (which is what we used as the threshold)
 
 canopy.vars <- c(
   'ht_zpcum6',
@@ -2742,7 +2741,7 @@ new.var.1 <- 'ht_zmax'
 
 # updated vars
 canopy.vars <- c(
-  # 'ht_zpcum6', correlation of 0.81 with zpcum9
+  'ht_zpcum6', 
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -2896,11 +2895,15 @@ canopy.results.step %>%
 
 canopy.results.step.3 <- canopy.results.step
 
+# gap percent wins
+
 # ----- stepwise 4 -----
+
 new.var.3 <- 'gap_percent'
 
 # updated vars
 canopy.vars <- c(
+  # 'ht_zpcum6', # correlation of 0.65 with dist to canopy mean
   'ht_zpcum1',
   'ht_zpcum2',
   'ht_zskew',
@@ -2914,11 +2917,11 @@ canopy.results.step <- data.frame()
 new.base.formula <- paste0(base.formula, ' + s(', new.var.1, ', k = 20) + s(', new.var.2, ', k = 20) + s(', new.var.3, ', k = 20)')
 # new baseline model
 base <- bam(as.formula(new.base.formula),
-             data = df.500,
-             method = 'fREML',
-             discrete = TRUE)
+            data = df.500,
+            method = 'fREML',
+            discrete = TRUE)
 
-base.4.model <- base
+base.3.model <- base
 
 canopy.results.step <- bind_rows(
   canopy.results.step,
@@ -2972,84 +2975,8 @@ canopy.results.step %>%
 
 canopy.results.step.4 <- canopy.results.step
 
-# ----- stepwise 5 -----
-new.var.4 <- 'ht_zskew'
+# zskew does not improve BIC by more than 100, so stop after adding gap_percent
 
-# updated vars
-canopy.vars <- c(
-  'ht_zpcum1',
-  'ht_zpcum2'
- # 'ht_zkurt' # correlation of 0.77 with zskew
-)
-
-
-canopy.results.step <- data.frame()
-
-# new baseline formula
-new.base.formula <- paste0(base.formula, ' + s(', new.var.1, ', k = 20) + s(', new.var.2, ', k = 20) + s(', new.var.3, ', k = 20) + s(', new.var.4, ', k = 20)')
-# new baseline model
-base <- bam(as.formula(new.base.formula),
-              data = df.500,
-              method = 'fREML',
-              discrete = TRUE)
-
-base.5.model <- base
-
-canopy.results.step <- bind_rows(
-  canopy.results.step,
-  get.metrics.combined(
-    fitted.model = base,
-    model.name = 'base'
-  ) %>%
-    mutate(
-      added_var = NA_character_
-    )
-)
-
-# test each additional variable
-for (var in canopy.vars) {
-  
-  model.formula <- as.formula(
-    paste0(new.base.formula, ' + s(', var, ', k = 20)')
-  )
-  
-  model <- bam(model.formula,
-               data = df.500,
-               method = 'fREML',
-               discrete = TRUE)
-  
-  # add results
-  canopy.results.step <- bind_rows(
-    canopy.results.step,
-    get.metrics.combined(
-      fitted.model = model,
-      model.name = paste0(' + ', var)
-    ) %>%
-      mutate(
-        added_var = var
-      )
-  )
-  
-}
-
-canopy.results.step <- canopy.results.step %>%
-  mutate(
-    BIC.base = BIC[is.na(added_var)],
-    delta.BIC = BIC - BIC.base,
-    delta.r.squared =
-      r.squared -
-      r.squared[is.na(added_var)]
-  )
-
-
-canopy.results.step %>%
-  arrange(BIC)
-
-canopy.results.step.5 <- canopy.results.step
-
-
-
-# remaining vars are correlated >0.65 with previously selected predictors
 
 # ----- cv results for each step -----
 
@@ -3124,8 +3051,7 @@ step.results <- list(
   `1` = canopy.results.step.1,
   `2` = canopy.results.step.2,
   `3` = canopy.results.step.3,
-  `4` = canopy.results.step.4,
-  `5` = canopy.results.step.5
+  `4` = canopy.results.step.4
 )
 
 # best candidate from final step
@@ -3187,7 +3113,6 @@ BIC.improvements.canopy <- model.path %>%
       new.var.1,
       new.var.2,
       new.var.3,
-      new.var.4,
       final.selected$added_var
     ),
     BIC.base = lag(BIC),
@@ -3330,8 +3255,19 @@ sdd.canopy.stepwise.plot
 # chosen using BIC threshold of 100
 # ---------- Canopy k-value Selection ----------
 
-# add in by = fire
-model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 20) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 20),
+# start with everything with k = 10, and plot
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 10) + s(rad_dtm_accum, k = 10) + s(aspect_sin, k = 10) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 10) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 10),
+                 data = df.500,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+k.check(model.sdd, subsample = 10000, n.rep = 400)
+plot(model.sdd, pages = 3)
+
+# increase all to 20 and plot again
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 20) + s(slope, k = 20) + s(ht_zmax, k = 20) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 20),
               data = df.500,
               method = 'fREML',
               discrete = TRUE)
@@ -3339,10 +3275,28 @@ model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_acc
 k.check(model.sdd, subsample = 10000, n.rep = 400)
 plot(model.sdd, pages = 3)
 
+# if adding complexity revealed new, non-noisy relationships, keep at 20, if smooths appear the same, go back to 10. For those at 20, bump up to 30 and examine if that additionally reveals new relationships
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 30) + s(rad_dtm_accum, k = 30) + s(aspect_sin, k = 30) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 10) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 30),
+                 data = df.500,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+k.check(model.sdd, subsample = 10000, n.rep = 400)
+plot(model.sdd, pages = 3)
+
+# changing to 30 did not reveal new relationships, so bring those back to 20.
+
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 10) + s(gap_dist_to_canopy_mean) + s(gap_percent, k = 20),
+                 data = df.500,
+                 method = 'fREML',
+                 discrete = TRUE)
+
+
 # -------- Model Diagnostics -----------
 
 
-model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 20) + s(gap_dist_to_canopy_mean, k = 20) + s(gap_percent, k = 20),
+model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(aspect_sin, k = 20) + s(tpi1200, k = 10) + s(slope, k = 10) + s(ht_zmax, k = 10) + s(gap_dist_to_canopy_mean, k = 20) + s(gap_percent, k = 20),
                  data = df.500,
                  method = 'fREML',
                  discrete = TRUE)
@@ -3360,6 +3314,7 @@ model.sdd <- bam(sdd ~ wy * fire + s(elevation, by = wy, k = 20) + s(rad_dtm_acc
 
 concurvity(model.sdd, full = TRUE) 
 
+# concurvities now under 0.9
 
 # --- Residuals check ---
 set.seed(61)
@@ -3500,3 +3455,115 @@ ggplot(
   )
 
 summary(model.sdd)
+
+# ----- experiment by adding in ti interaction with elevation, peak swe, and gap percent -----
+
+# base model without interactions
+model.sdd <- bam(
+  sdd ~ wy * fire +
+    s(elevation, by = wy, k = 20) +
+    s(rad_dtm_accum, k = 20) +
+    s(aspect_sin, k = 20) +
+    s(tpi1200, k = 10) +
+    s(slope, k = 10) +
+    s(gap_percent, k = 20) +
+    s(ht_zmax, k = 10) +
+    s(swe_peak, k = 20),
+  data = df.500,
+  method = 'fREML',
+  discrete = TRUE
+)
+
+# model adding just interaction between gap percent and elevation
+model.sdd.ti.gap.elev <- bam(
+  sdd ~ wy * fire +
+    s(elevation, by = wy, k = 20) +
+    s(rad_dtm_accum, k = 20) +
+    s(aspect_sin, k = 20) +
+    s(tpi1200, k = 10) +
+    s(slope, k = 10) +
+    s(gap_percent, k = 20) +
+    s(ht_zmax, k = 10) +
+    s(swe_peak, k = 20) +
+    ti(gap_percent, elevation, k = c(10, 10)),
+  data = df.500,
+  method = 'fREML',
+  discrete = TRUE
+)
+
+# model adding in pairwise interaction between gap percent, elev, and peak swe
+model.sdd.ti.pairwise <- bam(
+  sdd ~ wy * fire +
+    s(elevation, by = wy, k = 20) +
+    s(rad_dtm_accum, k = 20) +
+    s(aspect_sin, k = 20) +
+    s(tpi1200, k = 10) +
+    s(slope, k = 10) +
+    s(gap_percent, k = 20) +
+    s(ht_zmax, k = 10) +
+    s(swe_peak, k = 20) +
+    ti(gap_percent, elevation, k = c(10, 10)) +
+    ti(gap_percent, swe_peak, k = c(10, 10)) +
+    ti(elevation, swe_peak, k = c(10, 10)),
+  data = df.500,
+  method = 'fREML',
+  discrete = TRUE
+)
+
+# model adding in pairwise interaction between gap percent, elev, and peak swe
+model.sdd.ti.pairwise.5 <- bam(
+  sdd ~ wy * fire +
+    s(elevation, by = wy, k = 20) +
+    s(rad_dtm_accum, k = 20) +
+    s(aspect_sin, k = 20) +
+    s(tpi1200, k = 10) +
+    s(slope, k = 10) +
+    s(gap_percent, k = 20) +
+    s(ht_zmax, k = 10) +
+    s(swe_peak, k = 20) +
+    ti(gap_percent, elevation, k = c(5, 5)) +
+    ti(gap_percent, swe_peak, k = c(5, 5)) +
+    ti(elevation, swe_peak, k = c(5, 5)),
+  data = df.500,
+  method = 'fREML',
+  discrete = TRUE
+)
+
+# model adding additional 3-way interaction
+model.sdd.ti.gap.elev.swe <- bam(
+  sdd ~ wy * fire +
+    s(elevation, by = wy, k = 20) +
+    s(rad_dtm_accum, k = 20) +
+    s(aspect_sin, k = 20) +
+    s(tpi1200, k = 10) +
+    s(slope, k = 10) +
+    s(gap_percent, k = 20) +
+    s(ht_zmax, k = 10) +
+    s(swe_peak, k = 20) +
+    ti(gap_percent, elevation, k = c(10, 10)) +
+    ti(gap_percent, swe_peak, k = c(10, 10)) +
+    ti(elevation, swe_peak, k = c(10, 10)) +
+    ti(gap_percent, elevation, swe_peak,
+       k = c(5, 5, 5)
+    ),
+  data = df.500,
+  method = 'fREML',
+  discrete = TRUE
+)
+
+# compare
+AIC(
+  model.sdd,
+  model.sdd.ti.gap.elev,
+  model.sdd.ti.pairwise,
+  model.sdd.ti.pairwise.5,
+  model.sdd.ti.gap.elev.swe
+)
+
+BIC(
+  model.sdd,
+  model.sdd.ti.gap.elev,
+  model.sdd.ti.pairwise,
+  model.sdd.ti.pairwise.5,
+  model.sdd.ti.gap.elev.swe
+)

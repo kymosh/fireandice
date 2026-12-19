@@ -1,11 +1,14 @@
-packages <- c('dplyr', 'tidyr', 'corrplot', 'ggplot2', 'blockCV', 'sf', 'terra')
+packages <- c('dplyr', 'tidyr', 'corrplot', 'ggplot2', 'blockCV', 'sf', 'terra', 'purrr')
 lapply(packages, library, character.only = T)
 
 # =======================================================================================
 #  filter DFs 
 # =======================================================================================
+## this script is a little bit of a mess after changing the spatial block size. Might be a good idea to go back to this script before 12/19/26
+## and then ONLY change the size of the spatial blocks and the selection method (so all is random). Make sure to check that spatial block code matches the spatial block script used to update the fold IDs on 12/19/26
+
 #  ----- setup -----
-fire <- 'castle'
+fire <- 'caldor'
 dir <- paste0('data/processed/processed/rds/', fire, '/')
 
 # --- Snowline lookup ---
@@ -14,29 +17,22 @@ if (fire == 'caldor') {
   snowline.2024 <- 1441
   snowline.2025 <- 1453
   snowline.2026 <- 2267
-  epsg <- 32610
-  selection <- 'random'
 } else if (fire == 'creek') {
   snowline.2023 <- -Inf
   snowline.2024 <- 1786
   snowline.2025 <- 2021
   snowline.2026 <- NA_real_
-  epsg <- 32611
-  selection <- 'systematic'
 } else if (fire == 'castle') {
   snowline.2023 <- 1722
   snowline.2024 <- 1574
   snowline.2025 <- 1937
   snowline.2026 <- NA_real_
-  epsg <- 32611
   selection <- 'random'
 } else if (fire == 'dixie') {
   snowline.2023 <- 1390
   snowline.2024 <- 1454
   snowline.2025 <- 1708
   snowline.2026 <- NA_real_
-  epsg <- 32610
-  selection <- 'random'
 } else {
   stop('Snowline values have not been defined for this fire.')
 }
@@ -103,72 +99,180 @@ df.50 <- df.50.0 %>%
   ) %>% 
   select(-snowline, -cell) # remove temp column
 
-# --- Spatial Blocking ---
+# save filtered individual fire dataframe
+saveRDS(df.50, paste0(dir, fire, '_df_50m_raw.rds'))
+saveRDS(df.50,paste0('J:/Fire_Snow/fireandice/data/processed/processed/rds/', fire, '/', fire, '_df_50m_raw.rds'))
+saveRDS(df.50,paste0('G:/Fire_Snow_Dynamics_backup/data/processed/processed/rds/',fire, '/', fire, '_df_50m_raw.rds'))
 
-block.m <- 8000
-res <- 50
-df <- df.50 
 
-# create df of just distinct cells
-df.cells <- df %>%
-  distinct(cell_id, .keep_all = TRUE)
+# ------------------ combine SWE data ---------------
+dir <- 'data/processed/processed/rds/'
+fire.levels <- c('Caldor', 'Creek', 'Castle')
 
-stopifnot(nrow(df.cells) == n_distinct(df$cell_id))
-
-dat.sf <- st_as_sf(
-  df.cells,
-  coords = c('x', 'y'),
-  crs = epsg,
-  remove = FALSE
+# read and combine individual filtered dataframes
+df.50.raw <- map_dfr(
+  tolower(fire.levels),
+  function(fire.name) {
+    
+    readRDS(
+      file.path(
+        dir,
+        fire.name,
+        paste0(fire.name, '_df_50m_raw.rds')
+      )
+    )
+    
+  }
 )
 
-# NOTE:
-# creek used selection = 'systematic'
-# castle, caldor, and dixie used selection = 'random', seed = 61 for best distribution of train/test data
+# years common to all fires
+common.years <- df.50.raw %>%
+  filter(fire != 'dixie') %>%
+  distinct(fire, wy) %>%
+  count(wy) %>%
+  filter(n == 3) %>%   # 3 remaining fires
+  pull(wy)
 
-sb <- cv_spatial(
-  x = dat.sf,
-  column = NULL,
-  r = NULL,
-  size = block.m,
-  k = 5,
-  selection = selection,
-  iteration = 100,
-  biomod2 = FALSE,
-  progress = TRUE,
-  report = TRUE,
-  seed = 61
-)
-
-cv_plot(sb)
-
-# apply blocks to data
-dat.blocked <- dat.sf %>%
-  st_drop_geometry() %>%
+# remove dixie fire and non-common years
+df.50 <- df.50.raw %>%
+  filter(
+    fire != 'dixie',
+    wy %in% common.years) %>%
   mutate(
-    fold_id = sb$folds_ids) %>%
-  select(cell_id, fold_id)
+    fire = recode(
+      fire,
+      'caldor' = 'Caldor',
+      'creek' = 'Creek'
+    ),
+    fire = factor(
+      fire,
+      levels = fire.levels
+    ),
+    fire_burned = interaction(
+      fire,
+      burned,
+      sep = '_'
+    )
+  ) %>%
+  droplevels()
 
-stopifnot(!anyDuplicated(dat.blocked$cell_id))
-stopifnot(nrow(dat.blocked) == nrow(df.cells))
-stopifnot(!anyNA(dat.blocked$fold_id))
+# -------- Spatial Blocking --------
+block.m <- 16000
+res <- 50
+df <- df.50
+
+fire.levels <- c('Caldor', 'Creek', 'Castle')
+
+epsg.fire <- c(
+  Caldor = 32610,
+  Creek = 32611,
+  Castle = 32611
+)
+
+# create dataframe of distinct spatial cells
+df.cells <- df %>%
+  distinct(fire, cell_id, x, y)
+
+# verify each cell corresponds to only one coordinate pair
+stopifnot(
+  !anyDuplicated(df.cells[c('fire', 'cell_id')])
+)
+
+# lists to store blocking results
+sb.list <- list()
+blocked.list <- list()
+
+# --- create spatial blocks for each fire ---
+
+for (fire.name in fire.levels) {
+  
+  # subset unique cells for fire
+  cells.fire <- df.cells %>%
+    filter(fire == fire.name)
+  
+  # convert to sf using fire-specific CRS
+  dat.sf <- st_as_sf(
+    cells.fire,
+    coords = c('x', 'y'),
+    crs = epsg.fire[[fire.name]],
+    remove = FALSE
+  )
+  
+  # create spatial folds
+  sb <- cv_spatial(
+    x = dat.sf,
+    column = NULL,
+    r = NULL,
+    size = block.m,
+    k = 5,
+    selection = 'random',
+    iteration = 100,
+    biomod2 = FALSE,
+    progress = TRUE,
+    report = TRUE,
+    seed = 61
+  )
+  
+  # save spatial blocking object
+  sb.list[[fire.name]] <- sb
+  
+  # assign fold IDs to distinct cells
+  dat.blocked <- dat.sf %>%
+    st_drop_geometry() %>%
+    mutate(
+      fold_id = sb$folds_ids
+    ) %>%
+    select(fire, cell_id, fold_id)
+  
+  # verify fold assignments
+  stopifnot(
+    nrow(dat.blocked) == nrow(cells.fire),
+    !anyDuplicated(dat.blocked$cell_id),
+    !anyNA(dat.blocked$fold_id),
+    n_distinct(dat.blocked$fold_id) == 5
+  )
+  
+  blocked.list[[fire.name]] <- dat.blocked
+  
+}
+
+# examine
+cv_plot(sb.list[['Caldor']])
+
+cv_plot(sb.list[['Creek']])
+
+cv_plot(sb.list[['Castle']])
+
+
+# --- combine spatial fold assignments ---
+
+dat.blocked <- bind_rows(blocked.list)
+
+stopifnot(
+  !anyDuplicated(dat.blocked[c('fire', 'cell_id')]),
+  nrow(dat.blocked) == nrow(df.cells),
+  !anyNA(dat.blocked$fold_id)
+)
 
 n.before <- nrow(df)
 
-# add folds to raw
-df.50.raw <- df %>%
+# replace original fold assignments
+df.50.blocked <- df %>%
   select(-any_of('fold_id')) %>%
   left_join(
     dat.blocked,
-    by = 'cell_id'
+    by = c('fire', 'cell_id')
   )
 
-stopifnot(nrow(df.50.raw) == n.before)
-stopifnot(!anyNA(df.50.raw$fold_id))
+# verify join
+stopifnot(
+  nrow(df.50.blocked) == n.before,
+  !anyNA(df.50.blocked$fold_id)
+)
 
-# verify that repeated observations from each 50 m cell stay in one fold
-fold.check <- df.50.raw %>%
-  group_by(cell_id) %>%
+# verify repeated observations stay in the same fold
+fold.check <- df.50.blocked %>%
+  group_by(fire, cell_id) %>%
   summarize(
     n_folds = n_distinct(fold_id),
     .groups = 'drop'
@@ -176,26 +280,18 @@ fold.check <- df.50.raw %>%
 
 stopifnot(all(fold.check$n_folds == 1))
 
-# verify that every cell_id corresponds to only one coordinate pair
-cell.xy.check <- df %>%
-  group_by(cell_id) %>%
-  summarize(
-    n_xy = n_distinct(paste(x, y)),
-    .groups = 'drop'
-  )
-
-stopifnot(all(cell.xy.check$n_xy == 1))
-
+df.50 <- df.50.blocked
 
 # save
-saveRDS(df.50.raw, paste0(dir, fire, '_df_50m_raw.rds'))
-saveRDS(df.50.raw, paste0('J:/Fire_Snow/fireandice/data/processed/processed/rds/', fire, '/', fire, '_df_50m_raw.rds')) # save to J: drive
-saveRDS(df.50.raw, paste0('G:/Fire_Snow_Dynamics_backup/data/processed/processed/rds/', fire, '/', fire, '_df_50m_raw.rds')) # save to G: drive backup
+saveRDS(df.50, paste0(dir, 'df_50m_16km_blocked.rds'))
+saveRDS(df.50, paste0('J:/Fire_Snow/fireandice/data/processed/processed/rds/df_50m_16km_blocked.rds')) # save to J: drive
+saveRDS(df.50, paste0('G:/Fire_Snow_Dynamics_backup/data/processed/processed/rds/df_50m_16km_blocked.rds')) # save to G: drive backup
 
 
 
 
 # ----- 500m -----
+# this code needs to be updated after changing the spatial blocking
 
 df.500.0 <- readRDS(paste0(dir, fire, '_long_df_500m_unfiltered.rds'))
 
@@ -358,6 +454,7 @@ saveRDS(df.500.raw, paste0('G:/Fire_Snow_Dynamics_backup/data/processed/processe
 
 
 # ----- combine dfs -----
+# ***** this part shouldn't be necessary anymore ******
 
 # --- raw ---
 fires <- c('creek', 'castle', 'caldor', 'dixie')

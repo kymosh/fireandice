@@ -10,40 +10,11 @@ lapply(packages, library, character.only = T)
 set.seed(61)
 dir <- 'data/processed/processed/rds/' 
 
-df.50.raw <- readRDS(file.path(dir, 'df_50m_raw.rds'))
+df.50 <- readRDS(file.path(dir, 'df_50m_16km_blocked.rds'))
+
+# the code that used to be here, that filters out old WYs and dixie, etc, is now included in the spatial blocking script
 
 fire.levels <- c('Caldor', 'Creek', 'Castle')
-
-# years common to all fires
-common.years <- df.50.raw %>%
-  filter(fire != 'dixie') %>%
-  distinct(fire, wy) %>%
-  count(wy) %>%
-  filter(n == 3) %>%   # 3 remaining fires
-  pull(wy)
-
-# remove dixie fire and non-common years
-df.50 <- df.50.raw %>%
-  filter(
-    fire != 'dixie',
-    wy %in% common.years) %>%
-  mutate(
-    fire = recode(
-      fire,
-      'caldor' = 'Caldor',
-      'creek' = 'Creek'
-    ),
-    fire = factor(
-      fire,
-      levels = fire.levels
-    ),
-    fire_burned = interaction(
-      fire,
-      burned,
-      sep = '_'
-    )
-  ) %>%
-  droplevels()
 
 
 # make balanced prediction sample
@@ -56,19 +27,6 @@ df.pred <- df.50 %>%
       levels = fire.levels)) %>%
   ungroup()
 
-# df.50.balanced <- readRDS(file.path(dir, 'df_50m_raw_balanced.rds')) 
-
-# str(df.50.raw)
-
-# df.50.raw.test <- df.50.raw %>%
-#   group_by(fire) %>%
-#   slice_sample(n = 10000) %>%
-#   ungroup()
-
-# df.50.balanced.test <- df.50.balanced %>%
-#   group_by(fire) %>%
-#   slice_sample(n = 10000) %>%
-#   ungroup()
 
 
 burn.cols <- c(
@@ -249,7 +207,7 @@ get.metrics.combined <- function(fitted.model, model.name) {
 model.swe <- bam(sqrt(swe_peak) ~ wy * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
-                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zpcum2, k = 10),
+                 + s(ht_zmax, by = fire, k = 10) + s(gap_percent, by = fire, k = 10) + s(ht_zpcum6, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
@@ -260,14 +218,14 @@ model.swe <- bam(sqrt(swe_peak) ~ wy * fire
 model.swe.burned <- bam(sqrt(swe_peak) ~ wy * fire + burned * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10) 
-                 + s(ht_zmax, by = fire_burned, k = 10) + s(gap_percent, by = fire_burned, k = 10) + s(ht_zpcum2, by = burned, k = 10),
+                 + s(ht_zmax, by = fire_burned, k = 10) + s(gap_percent, by = fire_burned, k = 10) + s(ht_zpcum6, by = burned, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
 
 
 # ==============================================================================
-# Model Evaluation/
+# Model Evaluation
 # ==============================================================================
 # ----- Cross-fold Validation -----
 # -- simple model ---
@@ -422,14 +380,14 @@ beta.sim <- MASS::mvrnorm(
   Sigma = vcov(model.swe)
 )
 # --------------- gap percent ----------------
-# --- predict ---
+# ----- predict -----
 gap.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
-  
+
   # prediction sample for fire
   df.fire <- df.pred %>%
     filter(fire == fire.name) %>%
     droplevels()
-  
+
   # create 100 gap values spanning the fire-specific 1st–99th percentile range from the full dataset
   gap.seq <- seq(
     quantile(
@@ -444,35 +402,35 @@ gap.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
     ),
     length.out = 100
   )
-  
+
   map_dfr(gap.seq, function(gap.value) {
-    
+
     # set gap percent to the focal value for all observations while keeping all other predictors at their observed values
     newdata <- df.fire %>%
       mutate(gap_percent = gap.value)
-    
+
     # predict sqrt(SWE), back-transform each prediction, and average across observations to get marginal predicted SWE
     pred <- predict(
       model.swe,
       newdata = newdata,
       type = 'response'
     )
-    
+
     fit <- mean(pred^2)
-    
+
     # create linear predictor matrix so predictions can be recalculated using each of the 500 simulated coefficient sets
     Xp <- predict(
       model.swe,
       newdata = newdata,
       type = 'lpmatrix'
     )
-    
+
     # predict sqrt(SWE) for each observation using each of the 500 plausible coefficient sets
     sim.sqrt.swe <- Xp %*% t(beta.sim)
-    
+
     # back-transform each observation, then average within simulation
     sim.swe <- colMeans(sim.sqrt.swe^2)
-    
+
     # save central marginal prediction and 95% confidence interval from simulated coefficient uncertainty
     tibble(
       fire = fire.name,
@@ -484,6 +442,8 @@ gap.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
   })
 })
 
+saveRDS(gap.pred, 'data/processed/processed/rds/swe_gap_marginalpredictions.rds')
+#gap.pred <- readRDS('data/processed/processed/rds/swe_gap_marginalpredictions.rds')
 # --- observed density for gap percent ---
 
 gap.density.0 <- df.50 %>%
@@ -524,14 +484,19 @@ gap.density <- gap.density.0 %>%
   ) %>%
   ungroup() %>%
   filter(!is.na(swe_peak)
-      #   ,fire != 'Castle')
+  )
+
+
+# --- reorder ---
+gap.pred <- gap.pred %>%
+  mutate(
+    fire = factor(fire, levels = fire.levels)
   )
 
 
 
+
 # ----- plot -----
-
-
 p.gap.opt <- ggplot(
   gap.pred, # gap.pred.plot if filtering out castle
   aes(
@@ -613,7 +578,6 @@ p.gap.opt
 # ----- summary results -----
 gap.summary <- gap.pred %>%
   group_by(fire) %>%
-  filter(fire != 'Castle') %>%
   summarise(
     gap_min = min(gap_percent),
     gap_max = max(gap_percent),
@@ -651,65 +615,68 @@ gap.summary <- gap.pred %>%
 
 print(gap.summary, width = Inf)
 # ---------------- maximum canopy height ---------------
-
-ht.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
-  
-  # prediction sample for fire
-  df.fire <- df.pred %>%
-    filter(fire == fire.name) %>%
-    droplevels()
-  
-  # fire-specific prediction range
-  ht.seq <- seq(
-    quantile(
-      df.50$ht_zmax[df.50$fire == fire.name],
-      0.01,
-      na.rm = TRUE
-    ),
-    quantile(
-      df.50$ht_zmax[df.50$fire == fire.name],
-      0.99,
-      na.rm = TRUE
-    ),
-    length.out = 100
-  )
-  
-  map_dfr(ht.seq, function(ht.value) {
-    
-    newdata <- df.fire %>%
-      mutate(ht_zmax = ht.value)
-    
-    # central prediction
-    pred <- predict(
-      model.swe,
-      newdata = newdata,
-      type = 'response'
-    )
-    
-    fit <- mean(pred^2)
-    
-    # linear predictor matrix for uncertainty
-    Xp <- predict(
-      model.swe,
-      newdata = newdata,
-      type = 'lpmatrix'
-    )
-    
-    # predictions for simulated coefficients
-    sim.sqrt.swe <- Xp %*% t(beta.sim)
-    
-    # back-transform each observation, then average
-    sim.swe <- colMeans(sim.sqrt.swe^2)
-    
-    tibble(
-      fire = fire.name,
-      ht_zmax = ht.value,
-      swe_peak = fit,
-      lower = quantile(sim.swe, 0.025),
-      upper = quantile(sim.swe, 0.975)
-    )
-  })
-})
+# ----- predict -----
+# ht.pred <- map_dfr(levels(df.pred$fire), function(fire.name) {
+# 
+#   # prediction sample for fire
+#   df.fire <- df.pred %>%
+#     filter(fire == fire.name) %>%
+#     droplevels()
+# 
+#   # fire-specific prediction range
+#   ht.seq <- seq(
+#     quantile(
+#       df.50$ht_zmax[df.50$fire == fire.name],
+#       0.01,
+#       na.rm = TRUE
+#     ),
+#     quantile(
+#       df.50$ht_zmax[df.50$fire == fire.name],
+#       0.99,
+#       na.rm = TRUE
+#     ),
+#     length.out = 100
+#   )
+# 
+#   map_dfr(ht.seq, function(ht.value) {
+# 
+#     newdata <- df.fire %>%
+#       mutate(ht_zmax = ht.value)
+# 
+#     # central prediction
+#     pred <- predict(
+#       model.swe,
+#       newdata = newdata,
+#       type = 'response'
+#     )
+# 
+#     fit <- mean(pred^2)
+# 
+#     # linear predictor matrix for uncertainty
+#     Xp <- predict(
+#       model.swe,
+#       newdata = newdata,
+#       type = 'lpmatrix'
+#     )
+# 
+#     # predictions for simulated coefficients
+#     sim.sqrt.swe <- Xp %*% t(beta.sim)
+# 
+#     # back-transform each observation, then average
+#     sim.swe <- colMeans(sim.sqrt.swe^2)
+# 
+#     tibble(
+#       fire = fire.name,
+#       ht_zmax = ht.value,
+#       swe_peak = fit,
+#       lower = quantile(sim.swe, 0.025),
+#       upper = quantile(sim.swe, 0.975)
+#     )
+#   })
+# })
+# 
+# saveRDS(ht.pred, 'data/processed/processed/rds/swe_ht_marginalpredictions.rds')
+ht.pred <- readRDS('data/processed/processed/rds/swe_ht_marginalpredictions.rds')
 
 ht.density <- df.50 %>%
   filter(
@@ -897,15 +864,7 @@ ht.summary <- ht.pred %>%
 
 print(ht.summary, width = Inf)
 
-saveRDS(
-  list(
-    gap.pred = gap.pred,
-    gap.density = gap.density,
-    ht.pred = ht.pred,
-    ht.density = ht.density
-  ),
-  'data/plot_data/swe_marginal_effects.rds'
-)
+
 # ------------------ combined plot -------------------
 library(patchwork)
 
@@ -988,6 +947,7 @@ beta.sim.burned <- MASS::mvrnorm(
   Sigma = vcov(model.swe.burned)
 )
 # --------------- Gap percent ---------------
+# ----- predictions -----
 # --- supported gap range within each fire x burn class ---
 gap.ranges.burn <- df.50 %>%
   group_by(fire, burned) %>%
@@ -1016,7 +976,7 @@ gap.ranges.common <- gap.ranges.burn %>%
 
 burn.levels <- levels(df.50$burned)
 
-# --- predictions ---
+# --- predict ---
 gap.burn.pred <- map_dfr(
   levels(df.pred$fire),
   function(fire.name) {
@@ -1103,6 +1063,15 @@ gap.burn.pred <- map_dfr(
 saveRDS(gap.burn.pred, 'data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
 # gap.burn.pred <- readRDS('data/processed/processed/rds/swe_gap_burn_marginalpredictions.rds')
 
+# restore correct order of fires
+gap.burn.pred <- gap.burn.pred %>%
+  mutate(
+    fire = factor(
+      fire,
+      levels = fire.levels
+    )
+  )
+
 # --- observed density by fire x burned x gap bin ---
 gap.burn.density.0 <- df.50 %>%
   filter(
@@ -1159,7 +1128,7 @@ gap.burn.density.plot <- gap.burn.density %>%
 
 # ----- plot -----
 p.gap.burn <- ggplot(
-  gap.burn.pred.plot,
+  gap.burn.pred,
   aes(
     x = gap_percent,
     y = swe_peak,
@@ -1221,7 +1190,8 @@ p.gap.burn
 
 
 # --------------- Zmax ---------------
-# ----- supported height range within each fire x burn class -----
+# ----- predictions ------
+# --- supported height range within each fire x burn class ---
 ht.ranges.burn <- df.50 %>%
   group_by(fire, burned) %>%
   summarise(
@@ -1238,7 +1208,7 @@ ht.ranges.burn <- df.50 %>%
     .groups = 'drop'
   )
 
-# ----- overlap between burned and unburned within each fire -----
+# --- overlap between burned and unburned within each fire ---
 ht.ranges.common <- ht.ranges.burn %>%
   group_by(fire) %>%
   summarise(
@@ -1247,7 +1217,7 @@ ht.ranges.common <- ht.ranges.burn %>%
     .groups = 'drop'
   )
 
-# ----- predictions -----
+# --- predictions ---
 ht.burn.pred <- map_dfr(
   levels(df.pred$fire),
   function(fire.name) {
@@ -1342,7 +1312,7 @@ ht.burn.pred <- ht.burn.pred %>%
     )
   )
 
-# ----- observation-density dots -----
+# --- observation-density dots ---
 ht.burn.density.0 <- df.50 %>%
   filter(
     !is.na(ht_zmax),
@@ -1498,8 +1468,7 @@ summarize_burn_differences <- function(data, predictor) {
 gap.burn.summary <- summarize_burn_differences(
   gap.burn.pred,
   'gap_percent'
-) %>%
-  filter(fire != 'Castle')
+)
 
 ht.burn.summary <- summarize_burn_differences(
   ht.burn.pred,
@@ -1511,7 +1480,7 @@ print(ht.burn.summary, width = Inf)
 # -------------- Combined Plot ----------------
 library(patchwork)
 
-# ----- common theme -----
+# --- common theme ---
 
 optimum.theme <- theme_classic(
   base_family = 'Times New Roman',
@@ -1546,7 +1515,7 @@ optimum.theme <- theme_classic(
     )
   )
 
-# ----- combine plots -----
+# --- combine plots ---
 
 canopy.burn.fig <- (
   p.gap.burn /
@@ -1570,7 +1539,7 @@ canopy.burn.fig <- (
 
 canopy.burn.fig
 
-# ----- save -----
+# --- save ---
 
 ggsave(
   'figures/swe_burn_marginaleffectplots.png',

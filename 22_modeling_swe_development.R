@@ -2533,7 +2533,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # elevation baseline
-base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20),
+base <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE)
@@ -2553,7 +2553,7 @@ for (var in topo.vars) {
     
     model.formula <- as.formula(
       paste0(
-        'sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(' , var, ', k = 20)'
+        'sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(' , var, ', k = 20)'
       )
     )
     
@@ -2608,7 +2608,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # elevation + radiation baseline
-base2 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20),
+base2 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20),
   data = df.50,
   method = 'fREML',
   discrete = TRUE
@@ -2629,7 +2629,7 @@ topo.results.step <- bind_rows(
 for (var in topo.vars) {
     
     model.formula <- as.formula(
-      paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(', var, ', k = 20)')
+      paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(', var, ', k = 20)')
     )
     
     model <- bam(model.formula,
@@ -2683,7 +2683,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base3 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20),
+base3 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2704,7 +2704,7 @@ topo.results.step <- bind_rows(
 for (var in topo.vars) {
   
   model.formula <- as.formula(
-    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(', var, ', k = 20)')
+    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(', var, ', k = 20)')
   )
   
   model <- bam(model.formula,
@@ -2757,7 +2757,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base4 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20),
+base4 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2778,7 +2778,7 @@ topo.results.step <- bind_rows(
 for (var in topo.vars) {
   
   model.formula <- as.formula(
-    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(', var, ', k = 20)')
+    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(', var, ', k = 20)')
   )
   
   model <- bam(model.formula,
@@ -2830,7 +2830,7 @@ topo.vars <- c(
 topo.results.step <- data.frame()
 
 # new baseline
-base5 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20),
+base5 <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20),
             data = df.50,
             method = 'fREML',
             discrete = TRUE
@@ -2851,7 +2851,7 @@ topo.results.step <- bind_rows(
 for (var in topo.vars) {
   
   model.formula <- as.formula(
-    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(', var, ', k = 20)')
+    paste0('sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 20) + s(slope, k = 20) + s(aspect_sin, k = 20) + s(tpi150, k = 20) + s(', var, ', k = 20)')
   )
   
   model <- bam(model.formula,
@@ -3047,7 +3047,7 @@ canopy.vars <- c(
 canopy.results.step <- data.frame()
 
 # baseline model including topo predictors
-base.formula <- 'sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 20)'
+base.formula <- 'sqrt(swe_peak) ~ wy + fire + s(elevation, by = wy, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 20)'
 
 base0 <- bam(as.formula(base.formula),
             data = df.50,
@@ -3105,6 +3105,7 @@ canopy.results.step %>%
 
 canopy.results.step.1 <- canopy.results.step
 
+# ht_zmax wins
 
 # ----- stepwise 2 -----
 
@@ -3182,7 +3183,7 @@ canopy.results.step %>%
 
 canopy.results.step.2 <- canopy.results.step
 
-
+# gap percent wins
 
 # ----- stepwise 3 -----
 
@@ -3492,7 +3493,7 @@ canopy.results.step <- data.frame()
 
 # new baseline formula
 new.base.formula <- paste0(base.formula, ' + s(ht_zmax, k = 20) + s(gap_percent, k = 20)', 
-                           ' + s(gap_dist_to_canopy_mean, k = 20) + s(ht_zskew, k = 20) + s(ht_zpcum6, k = 20)')
+                           ' + s(gap_dist_to_canopy_mean, k = 20) + s(ht_zskew, k = 20) + s(ht_zpcum2, k = 20) + s(ht_zpcum6, k = 20)')
 # new baseline model
 base12 <- bam(as.formula(new.base.formula),
               data = df.50,
@@ -3877,51 +3878,69 @@ k.check(canopy, subsample = 10000, n.rep = 10000)
 plot(canopy, pages = 3)
 
 # ------------------- concurvity check -----------------------------
-# model keeping 4 canopy vars
-canopy <- bam(sqrt(swe_peak) ~ wy + fire + s(elevation, k = 20) + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10)
-              + s(tpi150, k = 10) + s(tpi2010, k = 10) + s(ht_zmax, k = 10) + s(gap_percent, k = 10)+ s(gap_dist_to_canopy_mean, k = 10) 
-              + s(ht_zskew, k = 10),
-              data = df.50,
-              method = 'fREML',
-              discrete = TRUE)
 
-# model keeping 5 canopy vars
+
+# model keeping 7 canopy vars
 canopy <- bam(sqrt(swe_peak) ~ wy * fire
                  + s(elevation, by = wy, k = 20)
                  + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
                  + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 10) 
-                 + s(ht_zskew, k = 10) +s(ht_zpcum2, k = 10),
+                 + s(ht_zskew, k = 10) + s(ht_zpcum2, k = 10) + s(ht_zpcum6, k = 10) + s(ht_zkurt, k = 10),
                  data = df.50,
                  method = 'fREML',
                  discrete = TRUE)
 
 round(concurvity(canopy, full = TRUE), 3) 
 
-# dist_to_canopy_mean, zskew, and zpcum2 have concurvity >0.90, gap_dist_to_canopy_mean has highest, so remove it and rerun
+# dist_to_canopy_mean, ht_zkurt, zskew, zpcum2, and zpcum6 have concurvity >0.90, zkurt has highest, so remove it and rerun
+
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+              + s(elevation, by = wy, k = 20)
+              + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+              + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(gap_dist_to_canopy_mean, k = 10) 
+              + s(ht_zskew, k = 10) + s(ht_zpcum2, k = 10) + s(ht_zpcum6, k = 10), 
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+round(concurvity(canopy, full = TRUE), 3) 
+
+# dist_to_canopy_mean, zskew, zpcum2, and zpcum6 have concurvity >0.90, dist_to_canopy_mean has highest, so remove it and rerun
 
 canopy <- bam(sqrt(swe_peak) ~ wy * fire
               + s(elevation, by = wy, k = 20)
               + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
               + s(ht_zmax, k = 10) + s(gap_percent, k = 10)
-              + s(ht_zskew, k = 10) + s(ht_zpcum2, k = 10),
+              + s(ht_zskew, k = 10) + s(ht_zpcum2, k = 10) + s(ht_zpcum6, k = 10), 
               data = df.50,
               method = 'fREML',
               discrete = TRUE)
 
 round(concurvity(canopy, full = TRUE), 3) 
 
-# zskew has concurvity >0.90, so remove it and rerun
+# zskew, spcum2, and zpcum6 have concurvity >0.90, zskew is highest, so remove it and rerun
 
 canopy <- bam(sqrt(swe_peak) ~ wy * fire
               + s(elevation, by = wy, k = 20)
               + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
-              + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(ht_zpcum2, k = 10),
+              + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(ht_zpcum2, k = 10) + s(ht_zpcum6, k = 10),
               data = df.50,
               method = 'fREML',
               discrete = TRUE)
 
 round(concurvity(canopy, full = TRUE), 3) 
 
+# zpcum2 has concurvity >0.90, remove and rerun
+
+canopy <- bam(sqrt(swe_peak) ~ wy * fire
+              + s(elevation, by = wy, k = 20)
+              + s(rad_dtm_accum, k = 10) + s(slope, k = 10) + s(aspect_sin, k = 10) + s(tpi150, k = 10) + s(tpi2010, k = 10)
+              + s(ht_zmax, k = 10) + s(gap_percent, k = 10) + s(ht_zpcum6, k = 10),
+              data = df.50,
+              method = 'fREML',
+              discrete = TRUE)
+
+round(concurvity(canopy, full = TRUE), 3) 
 # all concurvities now <0.90
 
 # add by = fire
